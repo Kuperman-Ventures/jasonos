@@ -33,7 +33,7 @@ import {
   getCustomEmailTemplates,
   type EmailTemplateContactHit,
 } from "@/lib/server-actions/email-templates";
-import { recastTemplateValues } from "@/lib/server-actions/email-template-recast";
+import { draftTemplateEmail } from "@/lib/server-actions/email-template-recast";
 
 type Step = "pick" | "recipient" | "fill" | "preview";
 
@@ -47,6 +47,10 @@ export function EmailTemplatesClient() {
   const [previewValues, setPreviewValues] = useState<Record<string, string> | null>(
     null
   );
+  const [previewDraft, setPreviewDraft] = useState<{
+    subject: string;
+    body: string;
+  } | null>(null);
   const [custom, setCustom] = useState<EmailTemplate[]>([]);
   const [recasting, startRecast] = useTransition();
 
@@ -79,20 +83,25 @@ export function EmailTemplatesClient() {
         ? fitTemplateValues(template, values)
         : values;
 
-  const subject = useMemo(
+  const renderedSubject = useMemo(
     () => (template ? renderTemplate(template.subjectTemplate, renderValues) : ""),
     [template, renderValues]
   );
-  const body = useMemo(
+  const renderedBody = useMemo(
     () => (template ? renderTemplate(template.bodyTemplate, renderValues) : ""),
     [template, renderValues]
   );
+  const subject =
+    step === "preview" && previewDraft ? previewDraft.subject : renderedSubject;
+  const body =
+    step === "preview" && previewDraft ? previewDraft.body : renderedBody;
 
   const selectTemplate = (t: EmailTemplate) => {
     setTemplate(t);
     setRecipient(null);
     setValues({});
     setPreviewValues(null);
+    setPreviewDraft(null);
     setStep("recipient");
   };
 
@@ -123,11 +132,15 @@ export function EmailTemplatesClient() {
       return;
     }
     startRecast(async () => {
-      const recast = await recastTemplateValues({
+      const draft = await draftTemplateEmail({
         templateId: template.id,
         values,
+        recipientName: recipient?.name,
+        recipientFirm: recipient?.firm ?? null,
+        recipientEmail: recipient?.email ?? null,
       });
-      setPreviewValues(recast.values);
+      setPreviewValues(draft.values);
+      setPreviewDraft({ subject: draft.subject, body: draft.body });
       setStep("preview");
     });
   };
@@ -167,6 +180,7 @@ export function EmailTemplatesClient() {
     setRecipient(null);
     setValues({});
     setPreviewValues(null);
+    setPreviewDraft(null);
   };
 
   return (
@@ -209,6 +223,7 @@ export function EmailTemplatesClient() {
           body={body}
           onBack={() => {
             setPreviewValues(null);
+            setPreviewDraft(null);
             setStep("fill");
           }}
           onOpenMail={openInMail}
@@ -481,7 +496,7 @@ function FillStep({
           {recasting ? (
             <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
           ) : null}
-          {recasting ? "Shaping your notes…" : "Preview draft"}
+          {recasting ? "Drafting with AI…" : "Preview draft"}
         </Button>
       </div>
     </section>

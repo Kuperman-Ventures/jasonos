@@ -2,11 +2,21 @@
 
 import { generateText } from "ai";
 import { heavyModel, hasDirectAnthropicKey } from "@/lib/ai/models";
-import { getEmailTemplate, type TemplateField } from "@/lib/email-templates/templates";
+import { JASON_CORE_VOICE } from "@/lib/ai/jason-identity";
+import {
+  getEmailTemplate,
+  type EmailTemplate,
+  type TemplateField,
+} from "@/lib/email-templates/templates";
+import {
+  buildDeterministicTemplateDraft,
+  looksLikeBrokenTemplateFill,
+} from "@/lib/email-templates/relationship";
 import {
   copiesNoteWording,
   fitTemplateValues,
   restoreBrandCaps,
+  stripEmDashes,
 } from "@/lib/email-templates/render";
 
 function parseText(raw: string): string | null {
@@ -15,6 +25,24 @@ function parseText(raw: string): string | null {
   try {
     const parsed = JSON.parse(match[0]) as { text?: unknown };
     return typeof parsed.text === "string" ? parsed.text.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+function parseDraft(raw: string): { subject: string; body: string } | null {
+  const match = raw.match(/\{[\s\S]*\}/);
+  if (!match) return null;
+  try {
+    const parsed = JSON.parse(match[0]) as {
+      subject?: unknown;
+      body?: unknown;
+    };
+    const subject =
+      typeof parsed.subject === "string" ? parsed.subject.trim() : "";
+    const body = typeof parsed.body === "string" ? parsed.body.trim() : "";
+    if (!body) return null;
+    return { subject, body };
   } catch {
     return null;
   }
@@ -102,4 +130,176 @@ export async function recastTemplateValues(input: {
   );
 
   return { values: out };
+}
+
+function personalizationFields(tmpl: EmailTemplate): TemplateField[] {
+  return tmpl.fields.filter((f) => !f.fromContactFirstName);
+}
+
+function needsAiDraft(tmpl: EmailTemplate): boolean {
+  return personalizationFields(tmpl).some(
+    (f) => f.slot === "sentence" || f.slot === "clause" || f.slot === "phrase"
+  );
+}
+
+function describeFieldNotes(
+  tmpl: EmailTemplate,
+  values: Record<string, string>
+): string {
+  return personalizationFields(tmpl)
+    .map((f) => {
+      const note = (values[f.key] ?? "").trim();
+      if (!note) return null;
+      return `- ${f.label} (${f.key}): ${JSON.stringify(note)}`;
+    })
+    .filter(Boolean)
+    .join("\n");
+}
+
+function draftLooksBad(
+  draft: { subject: string; body: string },
+  values: Record<string, string>
+): boolean {
+  if (looksLikeBrokenTemplateFill(draft.body)) return true;
+  const notes = Object.values(values)
+    .map((v) => v.trim())
+    .filter((v) => v.split(/\s+/).length >= 5);
+  for (const note of notes) {
+    if (
+      copiesNoteWording(draft.body, note) ||
+      copiesNoteWording(draft.subject, note)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export type DraftTemplateEmailResult = {
+  subject: string;
+  body: string;
+  values: Record<string, string>;
+  source: "ai" | "fallback";
+};
+
+/**
+ * Draft the full email from a Custom Comms template + form notes.
+ * Prefer AI so relationship facts are woven naturally (college vs workplace,
+ * never-worked-together, etc.). Fall back to local slot fit + render.
+ */
+export async function draftTemplateEmail(input: {
+  templateId: string;
+  values: Record<string, string>;
+  recipientName?: string;
+  recipientFirm?: string | null;
+  recipientEmail?: string | null;
+}): Promise<DraftTemplateEmailResult> {
+  const tmpl = getEmailTemplate(input.templateId);
+  if (!tmpl) {
+    return {
+      subject: "",
+      body: "",
+      values: input.values,
+      source: "fallback",
+    };
+  }
+
+  const fallback = buildDeterministicTemplateDraft(tmpl, input.values);
+
+  if (!needsAiDraft(tmpl)) {
+    return { ...fallback, source: "fallback" };
+  }
+
+  const name = (input.values.name ?? "").trim() || "there";
+  const notesBlock = describeFieldNotes(tmpl, input.values);
+  const recipientLine = [
+    input.recipientName?.trim() || null,
+    input.recipientFirm?.trim()
+      ? `at ${input.recipientFirm.trim()}`
+      : null,
+    input.recipientEmail?.trim() || null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  const system = `${JASON_CORE_VOICE}
+
+You are drafting ONE outbound email FROM Jason using a reconnect template as a STYLE GUIDE, not as fill-in-the-blank copy.
+
+Return STRICT JSON only:
+{"subject":"...","body":"..."}
+
+Rules:
+- Sound like Jason wrote it. Direct, anti-fluff. No exclamation points. No em dashes.
+- Greet by first name (${JSON.stringify(name)}). Sign off "Best," then "Jason" on the next line (or match the template's sign-off).
+- Form NOTES are SOURCE MATERIAL. Rewrite into natural sentences. NEVER paste notes after "at", "because", "back at", or similar.
+- Bad: "We worked together back at Never worked together but went to college together..."
+- Good: "We went to Vassar together and never worked together, which feels like several lifetimes ago now."
+- If notes say they never worked together / only college / haven't spoken since, say that. Do NOT invent a shared job or employer.
+- If notes are a short company/project name, the classic "we worked together back at X" frame is fine.
+- Keep the template's intent and tone (acknowledge public success when that is the template, etc.).
+- Keep Jason's bio roughly aligned with the template (OUTFRONT, Omnicom Asia, fractional CMO, AI tooling) unless the template is short and skips bio.
+- Subject should match the template's idea (e.g. "From the Vassar College days") using the era/notes - not a generic subject.
+- Do not invent facts, numbers, or shared history that are not in the notes or template.
+- Preserve brand caps: Chiat/Day, OUTFRONT, TBWA, Omnicom.`;
+
+  const prompt = `Template: ${tmpl.title} (${tmpl.id})
+Blurb: ${tmpl.blurb}
+
+Subject style guide:
+${tmpl.subjectTemplate}
+
+Body style guide (structure and tone - do NOT leave {{placeholders}} or paste raw notes into them):
+${tmpl.bodyTemplate}
+
+Recipient: ${recipientLine || name}
+
+SOURCE NOTES (paraphrase; do not paste):
+${notesBlock || "(none beyond the name)"}
+
+Filled name: ${JSON.stringify(name)}
+
+Write the finished email now as JSON. Natural sentences only.`;
+
+  const providerOptions = hasDirectAnthropicKey()
+    ? { anthropic: { thinking: { type: "disabled" as const } } }
+    : undefined;
+
+  const run = async (content: string) => {
+    const { text } = await generateText({
+      model: heavyModel(),
+      maxOutputTokens: 1100,
+      system,
+      messages: [{ role: "user", content }],
+      providerOptions,
+    });
+    return parseDraft(text);
+  };
+
+  try {
+    let draft = await run(prompt);
+    if (draft && draftLooksBad(draft, input.values)) {
+      const retry = await run(
+        `${prompt}
+
+Rewrite. The previous draft either pasted form notes or forced a workplace frame that contradicts the notes (e.g. "worked together back at Never worked together..."). Use the facts; write new sentences; JSON only.
+
+Previous:
+${JSON.stringify(draft)}`
+      );
+      if (retry) draft = retry;
+    }
+    if (!draft || draftLooksBad(draft, input.values)) {
+      return { ...fallback, source: "fallback" };
+    }
+    return {
+      subject: stripEmDashes(restoreBrandCaps(draft.subject)),
+      body: stripEmDashes(restoreBrandCaps(draft.body)),
+      values: fallback.values,
+      source: "ai",
+    };
+  } catch (err) {
+    console.error("[email-templates.draftTemplateEmail]", err);
+    return { ...fallback, source: "fallback" };
+  }
 }
