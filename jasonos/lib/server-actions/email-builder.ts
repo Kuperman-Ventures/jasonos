@@ -21,8 +21,11 @@ import {
 } from "@/lib/email-builder/polish";
 import { resolveAnswerTags } from "@/lib/server-actions/email-builder-phrases";
 import { labelForTag } from "@/lib/email-builder/phrases";
+import { loadEmailBuilderRelationshipContext } from "@/lib/server-actions/email-builder-context";
 
 export interface BuilderRecipient {
+  /** JasonOS contact id — required so we can load relationship history. */
+  id: string;
   name: string;
   firm: string | null;
   title: string | null;
@@ -35,7 +38,12 @@ export interface BuilderDraft {
 }
 
 export type GenerateBuilderResult =
-  | { ok: true; draft: BuilderDraft; source: "ai" }
+  | {
+      ok: true;
+      draft: BuilderDraft;
+      source: "ai";
+      contextSources: string[];
+    }
   | { ok: false; error: string; draft: null; source: "error" };
 
 function safeParseDraft(text: string): BuilderDraft | null {
@@ -62,6 +70,25 @@ export async function generateBuilderEmail(input: {
   answers: BuilderAnswers;
 }): Promise<GenerateBuilderResult> {
   const { recipient, answers } = input;
+  if (!recipient.id?.trim()) {
+    return {
+      ok: false,
+      error: "Pick a JasonOS contact so the draft can use relationship history.",
+      draft: null,
+      source: "error",
+    };
+  }
+
+  const relationship = await loadEmailBuilderRelationshipContext({
+    contactId: recipient.id,
+    recipient: {
+      name: recipient.name,
+      firm: recipient.firm,
+      title: recipient.title,
+      email: recipient.email,
+    },
+  });
+
   const answerTags = await resolveAnswerTags(answers);
 
   const structuredBits: string[] = [];
@@ -114,9 +141,12 @@ You are drafting a single outbound email FROM Jason. Return STRICT JSON only:
 
 PRIVATE BRIEFING vs EMAIL:
 - Free-text form fields are PRIVATE BRIEFING for you alone. Brain dump. Never paste them. Never lightly paraphrase a whole note into a sentence.
+- JASONOS RELATIONSHIP CONTEXT is live history from Gmail, meetings (Granola/Wispr), CRM, touches, and the relationship brief. Use it the same way — facts and open loops that inform a natural email. Do not paste threads or CRM diary lines.
+- Prefer JasonOS history over form notes when they conflict on facts about past communication.
 - Selected GOALS are the purpose of the email. The ask / intent from goals (and the ask briefing) may appear in the email in Jason's voice.
-- Background facts (how you know them, news, prior outreach) inform tone and hooks. Prior-outreach / no-reply CRM meta must NOT appear as copy.
-- Write like a sharp human email informed by the briefing — multi-sentence prose when needed — not a questionnaire fill-in.
+- Background facts (how you know them, news, prior outreach) inform tone and hooks. Prior-outreach / no-reply CRM meta must NOT appear as copy — but DO use that history to calibrate (gentle nudge vs cold reopen vs reply).
+- Write like a sharp human email informed by the briefing + JasonOS history — multi-sentence prose when needed — not a questionnaire fill-in.
+- Do not invent shared history. If JasonOS has no history, lean on form briefing only.
 
 Quality bar (structure / naturalness; keep JasonOS bans below):
 A good reconnect from college context sounds like a real note — shared era, a specific reason you're writing, a short who-you-are if needed, a clear ask — without dumping form notes. Example shape (adapt to THIS recipient and THESE goals; do not copy this story):
@@ -131,7 +161,7 @@ Hard bans:
 - Only include a Jason bio when Warm reconnect or Cold first touch needs it (low recall / never met), or when the ask genuinely needs a short credential. Skip bio dumps for pure catch-up / thanks / congrats.
 - Length: ${lengthGuide}
 - When "Book a meeting" is selected, close with a specific low-friction ask (20-30 minutes, next couple of weeks) unless the ask briefing already implies a clearer meeting ask — then write that ask in second person.
-- Do not invent facts, shared history, or numbers that aren't in the briefing.
+- Do not invent facts, shared history, or numbers that aren't in the briefing or JasonOS relationship context.
 
 Goal-specific instructions:
 ${goalGuidanceForPrompt(answers.goals)}
@@ -139,10 +169,12 @@ ${goalGuidanceForPrompt(answers.goals)}
 Greet ${JSON.stringify(firstName)}. Sign off "- Jason".`;
 
   const prompt = `Recipient: ${recipientLine || recipient.name}
-Last contact: ${lastSpoke}
+Last contact (form): ${lastSpoke}
 Selected goals (THIS is what the email is for): ${goalLabels || "(none)"}
 
-PRIVATE BRIEFING (context only — do not paste; goals may appear in the email as natural asks):
+${relationship.promptBlock}
+
+PRIVATE FORM BRIEFING (brain dump — do not paste; goals / ask intent may appear rewritten):
 ${describeAnswers(answers)}
 ${
   structuredBits.length
@@ -150,7 +182,7 @@ ${
     : ""
 }
 
-Write the finished email as JSON. Natural Jason prose. Briefing informs; it is not the draft.`;
+Write the finished email as JSON. Natural Jason prose grounded in JasonOS relationship context + form goals. Briefing informs; it is not the draft.`;
 
   const providerOptions = hasDirectAnthropicKey()
     ? {
@@ -213,6 +245,7 @@ ${parsed.body}`
       ok: true,
       draft: polished,
       source: "ai",
+      contextSources: relationship.sourceNames,
     };
   } catch (err) {
     console.error("[email-builder.generateBuilderEmail]", err);
