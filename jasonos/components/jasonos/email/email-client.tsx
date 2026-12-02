@@ -26,7 +26,7 @@ const SECTIONS: {
     label: "Email Builder",
     icon: <Wand2 className="h-4 w-4" />,
     blurb:
-      "No template fits? Answer a few questions about the relationship and get a first draft in your voice.",
+      "No template fits? Pick goals, dump private briefing for the AI, get a first draft in your voice.",
   },
 ];
 

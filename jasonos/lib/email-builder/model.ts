@@ -83,7 +83,7 @@ export const GOAL_GUIDANCE: Record<string, string> = {
   reconnect:
     "WARM RECONNECT after a long gap. Briefly acknowledge time passed. Do not invent shared history. Purpose is reopening the relationship; only add a hard ask if another selected goal needs one. Avoid fake familiarity.",
   catchup:
-    "CATCH-UP / CHECK-IN with someone you are already in touch with (weeks/months, not a long-lost reconnect). Do NOT use reconnect language: no 'it's been too long', 'long overdue', 'voice from the past', or career-reintro bio dumps. Form notes are BRIEFING only: use them to choose a natural hook (shared era, a win to acknowledge). Do not paste the notes, and never put CRM meta in the email (prior outreach, no reply, 'I reached out in July').",
+    "CATCH-UP / CHECK-IN with someone you are already in touch with (weeks/months, not a long-lost reconnect). Do NOT use reconnect language: no 'it's been too long', 'long overdue', 'voice from the past', or career-reintro bio dumps. Free-text notes are private briefing only.",
   cold:
     "COLD FIRST TOUCH. You have not met. Do not fake a relationship. Lead with why Jason is writing. Brief who-Jason-is only if needed. No reconnect framing.",
   followup:
@@ -102,7 +102,7 @@ export const GOAL_GUIDANCE: Record<string, string> = {
   pitch:
     "PITCH. Lead with the offer / idea from the inputs (e.g. Refactor Sprint, advisory, collab). Do not bury it under reconnect throat-clearing.",
   meeting:
-    "BOOK A MEETING. Close with a specific low-friction ask: 20–30 minutes in the next couple of weeks, work around their schedule. Only include this close if Book a meeting is selected.",
+    "BOOK A MEETING. The email's job is to get time on the calendar. Write TO the recipient. Turn ask-briefing into a clear second-person ask (what you want to talk about) without pasting notes. Close with a low-friction meeting ask (20–30 minutes, next couple of weeks) unless the briefing already states a sharper ask — then use that. Do not open with reconnect language unless Warm reconnect is also selected. Prior-outreach / no-reply briefing stays private.",
 };
 
 export const LENGTH_OPTIONS: { key: Length; label: string }[] = [
@@ -171,7 +171,7 @@ export function fieldsForGoals(goals: string[]): GoalAwareFields {
 
   let heading = "Shape the email";
   let subheading =
-    "Pick what this email is for, then fill in only what matters. The draft should match your selections — not a generic reconnect.";
+    "Pick what this email is for. Free-text fields are private briefing for the AI (brain dump). Goals shape the email; notes do not get pasted.";
 
   if (cold) {
     heading = "Cold first touch";
@@ -193,6 +193,10 @@ export function fieldsForGoals(goals: string[]): GoalAwareFields {
   } else if (pitch) {
     heading = "Pitch";
     subheading = "Lead with the offer. Don't bury it under reconnect filler.";
+  } else if (askGoals && !reconnect && !catchup && !cold && !followup) {
+    heading = "Make the ask";
+    subheading =
+      "Goals drive the email. Free-text boxes are private briefing for the AI — not copy to paste.";
   }
 
   const relationship: FieldCopy = cold
@@ -365,16 +369,22 @@ export function describeAnswers(a: BuilderAnswers): string {
 
   if (a.relationship.trim() || a.detail.trim() || a.ask.trim()) {
     lines.push(
-      "SOURCE NOTES (private form answers. Extract the facts. Write NEW sentences in Jason's voice. Never paste the note after 'because' / 'and', and never keep a mid-sentence capital We/They from the form):"
+      "PRIVATE BRIEFING (brain dump for the model only — never paste into the email. Background informs hooks; selected goals / ask intent may appear in Jason's voice. CRM meta like prior outreach / no reply stays out of the body):"
     );
     if (a.relationship.trim()) {
-      lines.push(`- relationship: ${JSON.stringify(a.relationship.trim())}`);
+      lines.push(
+        `- relationship background: ${JSON.stringify(a.relationship.trim())}`
+      );
     }
     if (a.detail.trim()) {
-      lines.push(`- points to cover: ${JSON.stringify(a.detail.trim())}`);
+      lines.push(
+        `- topic / news background: ${JSON.stringify(a.detail.trim())}`
+      );
     }
     if (a.ask.trim()) {
-      lines.push(`- ask: ${JSON.stringify(a.ask.trim())}`);
+      lines.push(
+        `- ask intent (may become the email's ask, rewritten): ${JSON.stringify(a.ask.trim())}`
+      );
     }
   }
 

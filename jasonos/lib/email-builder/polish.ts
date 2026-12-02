@@ -34,6 +34,8 @@ export function looksLikeFormVoice(body: string): boolean {
     /\b(?:he|she|they)\s+(?:did not|didn't)\s+respond\b/i.test(body) ||
     /\bI reached out\b/i.test(body) ||
     /\bdidn'?t hear back\b/i.test(body) ||
+    /\bmeet with him\b/i.test(body) ||
+    /\bmeet with her\b/i.test(body) ||
     /\bbut he\b/i.test(body) ||
     /\bbut she\b/i.test(body)
   );

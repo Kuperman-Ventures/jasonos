@@ -163,17 +163,13 @@ export function EmailBuilderClient() {
         recipient: asRecipient(recipient),
         answers,
       });
+      if (!res.ok || !res.draft) {
+        toast.error(res.error);
+        return;
+      }
       setDraft(res.draft);
       setStep("preview");
-      if (!res.ok) {
-        toast.warning(res.error);
-      } else if (res.source === "fallback") {
-        toast.info(
-          "Drafting model unavailable - used a local starter from your notes as context (not pasted as copy)."
-        );
-      } else {
-        toast.success("Draft ready. Edit and send from Mail.");
-      }
+      toast.success("Draft ready. Edit and send from Mail.");
     });
   };
 
@@ -509,7 +505,7 @@ function QuestionsStep({
           <PhraseMemoryField
             field="relationship"
             label={fields.relationship.label}
-            hint="notes only. the draft rewrites these"
+            hint="Private briefing for AI — not email copy"
             value={answers.relationship}
             onChange={(v) => set("relationship", v)}
             placeholder={fields.relationship.placeholder}
@@ -522,7 +518,7 @@ function QuestionsStep({
           <PhraseMemoryField
             field="detail"
             label={fields.detail.label}
-            hint="notes only. the draft rewrites these"
+            hint="Private briefing for AI — not email copy"
             value={answers.detail}
             onChange={(v) => set("detail", v)}
             placeholder={fields.detail.placeholder}
@@ -537,7 +533,7 @@ function QuestionsStep({
         <PhraseMemoryField
           field="ask"
           label={fields.ask.label}
-          hint="notes only. the draft rewrites these"
+          hint="Private briefing — your intent can become the ask, rewritten"
           value={answers.ask}
           onChange={(v) => set("ask", v)}
           placeholder={fields.ask.placeholder}
