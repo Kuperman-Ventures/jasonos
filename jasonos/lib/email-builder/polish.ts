@@ -42,14 +42,33 @@ export function looksLikeFormVoice(body: string): boolean {
 }
 
 /**
+ * True when the draft reintroduces Jason or dumps a career bio as if this
+ * were a cold first touch — wrong when JasonOS already has history.
+ */
+export function looksLikeUnwantedReintro(body: string): boolean {
+  const hasNameReintro =
+    /\bJason Kuperman\b/.test(body) ||
+    /\bI'?m Jason\b/i.test(body) ||
+    /\bthis is Jason\b/i.test(body);
+  const hasCrossedPathsReintro =
+    /\bcrossed paths\b/i.test(body) && /\bJason\b/.test(body);
+  const hasBioDump =
+    /\b(six|6|eight|8)\s+years\b/i.test(body) &&
+    /\b(Omnicom|OUTFRONT|APAC)\b/i.test(body);
+  return hasNameReintro || hasCrossedPathsReintro || hasBioDump;
+}
+
+/**
  * True when the draft copied a long questionnaire note almost word-for-word.
  * Short facts ("Chiat/Day", "OUTFRONT") are allowed to appear.
  */
 export function looksLikePastedNotes(
   body: string,
-  answers: BuilderAnswers
+  answers: BuilderAnswers,
+  opts?: { banReintro?: boolean }
 ): boolean {
   if (looksLikeFormVoice(body)) return true;
+  if (opts?.banReintro && looksLikeUnwantedReintro(body)) return true;
 
   const lines = body
     .split(/\n+/)

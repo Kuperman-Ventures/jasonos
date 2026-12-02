@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  draftStanceFromRelationshipContext,
   formatRelationshipContextForPrompt,
   relationshipContextHasSignal,
 } from "./format-relationship-context.ts";
@@ -122,5 +123,48 @@ describe("formatRelationshipContextForPrompt", () => {
       }),
       false
     );
+  });
+});
+
+describe("draftStanceFromRelationshipContext", () => {
+  it("marks Andrew-style prior outbound as follow_up", () => {
+    const stance = draftStanceFromRelationshipContext({
+      sources: [],
+      recentTouches: [],
+      brief: {
+        contactId: "5e1d5c2c",
+        generatedAt: "2026-12-02T19:08:08Z",
+        promptVersion: 1,
+        sources: ["email"],
+        summary:
+          "Jason sent one outbound email on 2026-07-31. No response or meeting is on record.",
+        helped: [],
+        topics: [
+          {
+            text: "Ground Truth",
+            source: { type: "email", id: "1", date: "2026-07-31" },
+          },
+        ],
+        commitments: [
+          {
+            text: "Jason reached out to Andrew; no reply recorded. Follow-up is on Jason.",
+            direction: "mine",
+            status: "open",
+            source: { type: "email", id: "1", date: "2026-07-31" },
+          },
+        ],
+        remember: [],
+        nextMove: {
+          text: "Send a short follow-up. Reference Ground Truth.",
+          tone: "yellow",
+          jump: "log_touch",
+        },
+        stale: false,
+      },
+      stats: null,
+    });
+    assert.equal(stance.stance, "follow_up");
+    assert.match(stance.instructions, /NEVER reintroduce/i);
+    assert.match(stance.instructions, /career bio/i);
   });
 });

@@ -149,9 +149,11 @@ PRIVATE BRIEFING vs EMAIL:
 - Write like a sharp human email informed by the briefing + JasonOS history — multi-sentence prose when needed — not a questionnaire fill-in.
 - Do not invent shared history. If JasonOS has no history, lean on form briefing only.
 
-Quality bar (structure / naturalness; keep JasonOS bans below):
-A good reconnect from college context sounds like a real note — shared era, a specific reason you're writing, a short who-you-are if needed, a clear ask — without dumping form notes. Example shape (adapt to THIS recipient and THESE goals; do not copy this story):
-"Hi Kristina, / It's been a long time since Vassar. / I noticed you're on the SiriusXM board and that prompted me to look you up. / Short version of my path: Omnicom including Asia, then OUTFRONT digital transformation; now consulting on AI and marketing. / Would love your read on SiriusXM / and separately to catch up in NYC."
+REINTRO / BIO (critical):
+- Bad (when JasonOS already has history): "We crossed paths at Omnicom a while back - Jason Kuperman. I spent six years at Omnicom… eight years at OUTFRONT…"
+- Good (follow-up after prior Ground Truth note): "Wanted to bump my earlier note on Ground Truth. Would you have 20-30 minutes to talk about where ZeroToOne is taking it and whether I could help?"
+- Never put "Jason Kuperman" in the body. Sign-off is enough.
+- Career bio dumps are only for true first-touch / low-recall reconnect — not when there is already outbound email or a relationship brief.
 
 Hard bans:
 - No "I hope this finds you well", "circling back", "just wanted to", "touching base". No exclamation points. No em dashes.
@@ -159,7 +161,7 @@ Hard bans:
 - No CRM diary lines ("I reached out in July", "he did not respond", "didn't hear back").
 - Do not default to warm-reconnect / "it's been too long" unless "Warm reconnect" is selected.
 - Warm reconnect ≠ Catch-up. Never use reconnect framing for meeting-only, catch-up, follow-up, thanks, congrats, cold, or pitch unless reconnect is also selected.
-- Only include a Jason bio when Warm reconnect or Cold first touch needs it (low recall / never met), or when the ask genuinely needs a short credential. Skip bio dumps for pure catch-up / thanks / congrats.
+- Only include a Jason bio when Warm reconnect or Cold first touch needs it (low recall / never met) AND JasonOS stance is first_touch. Skip bio dumps for meeting / catch-up / follow-up when history exists.
 - Length: ${lengthGuide}
 - When "Book a meeting" is selected, close with a specific low-friction ask (20-30 minutes, next couple of weeks) unless the ask briefing already implies a clearer meeting ask — then write that ask in second person.
 - Do not invent facts, shared history, or numbers that aren't in the briefing or JasonOS relationship context.
@@ -213,11 +215,12 @@ Write the finished email as JSON. Natural Jason prose grounded in JasonOS relati
 
   try {
     let parsed = await runDraft(prompt);
-    if (parsed && looksLikePastedNotes(parsed.body, answers)) {
+    const banReintro = relationship.stance !== "first_touch";
+    if (parsed && looksLikePastedNotes(parsed.body, answers, { banReintro })) {
       const retry = await runDraft(
         `${prompt}
 
-Rewrite. The previous body treated private briefing as email copy (form voice, third person, CRM meta, or near-verbatim notes). Write a natural email TO the recipient. Goals may appear; briefing must not be pasted. JSON only.
+Rewrite. The previous body was wrong: it treated briefing as copy, OR it reintroduced Jason / dumped a career bio when JasonOS already has history. Write TO the recipient as a follow-up they already know. No "Jason Kuperman". No Omnicom/OUTFRONT bio dump. JSON only.
 
 Previous body:
 ${parsed.body}`
@@ -236,9 +239,9 @@ ${parsed.body}`
       body: stripEmDashes(parsed.body),
     });
 
-    if (looksLikePastedNotes(polished.body, answers)) {
+    if (looksLikePastedNotes(polished.body, answers, { banReintro })) {
       return fail(
-        "The AI still treated your notes as email copy. Try again — or trim the briefing and regenerate."
+        "The AI reintroduced Jason or pasted briefing. Try again — history says this should be a short follow-up, not a cold intro."
       );
     }
 

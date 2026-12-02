@@ -5,6 +5,7 @@ import {
   fixMidSentencePronounCaps,
   looksLikeFormVoice,
   looksLikePastedNotes,
+  looksLikeUnwantedReintro,
   polishBuilderDraft,
 } from "./polish.ts";
 
@@ -115,6 +116,34 @@ Looking to meet with him and see if I can play a role in the future of ground tr
       }),
       false
     );
+  });
+});
+
+describe("looksLikeUnwantedReintro", () => {
+  it("flags the Andrew reintro + bio dump", () => {
+    const body = `Hi Andrew,
+
+We crossed paths at Omnicom a while back - Jason Kuperman. The Ground Truth acquisition caught my attention, and I wanted to reach out directly. I spent six years at Omnicom running digital across 16 APAC markets and then eight years at OUTFRONT leading a programmatic transformation.
+
+Would you have 20-30 minutes in the next couple of weeks?
+
+- Jason`;
+    assert.equal(looksLikeUnwantedReintro(body), true);
+    assert.equal(
+      looksLikePastedNotes(body, { ...DEFAULT_ANSWERS, goals: ["meeting"] }, {
+        banReintro: true,
+      }),
+      true
+    );
+  });
+
+  it("allows a short follow-up without reintro", () => {
+    const body = `Hi Andrew,
+
+Wanted to bump my note on Ground Truth. Would you have 20-30 minutes to talk about where ZeroToOne is taking it?
+
+- Jason`;
+    assert.equal(looksLikeUnwantedReintro(body), false);
   });
 });
 

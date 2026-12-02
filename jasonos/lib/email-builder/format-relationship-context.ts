@@ -119,7 +119,7 @@ export function formatRelationshipContextForPrompt(
     lines.push("");
   }
 
-  if (!anySource && !input.brief?.summary) {
+  if (!anySource && !relationshipContextHasSignal({ ...input, sources: [] })) {
     lines.push(
       "(No prior email / meeting / touch history found for this contact in JasonOS yet.)"
     );
@@ -156,4 +156,86 @@ export function relationshipContextSourceLabels(
   }
   if (input.recentTouches.length) names.push("touches");
   return names;
+}
+
+export type DraftRelationshipStance = "first_touch" | "follow_up" | "warm_known";
+
+/**
+ * Infer how well Jason already knows this person from JasonOS history.
+ * Drives reintro / bio rules in Custom Comms drafts.
+ */
+export function draftStanceFromRelationshipContext(
+  input: RelationshipContextInput
+): { stance: DraftRelationshipStance; instructions: string } {
+  const blob = [
+    input.brief?.summary ?? "",
+    ...(input.brief?.commitments.map((c) => c.text) ?? []),
+    input.brief?.nextMove?.text ?? "",
+    ...input.sources.map((s) => s.summary ?? ""),
+    ...input.recentTouches.map(
+      (t) => `${t.direction} ${t.channel} ${t.brief ?? ""}`
+    ),
+  ]
+    .join("\n")
+    .toLowerCase();
+
+  const priorOutbound =
+    /\b(jason sent|outbound|reached out|no response|no reply|follow-?up is on jason|follow up)\b/.test(
+      blob
+    ) ||
+    input.recentTouches.some(
+      (t) =>
+        t.direction === "outbound" &&
+        (t.channel === "gmail" || t.channel === "email" || t.channel === "outlook")
+    ) ||
+    input.sources.some(
+      (s) =>
+        s.source === "gmail" &&
+        s.found &&
+        /\b(with this person|outbound|no reply|sent)\b/i.test(s.summary ?? "")
+    );
+
+  const hasMeetingOrDeepHistory =
+    (input.stats?.meetingsHeld ?? 0) > 0 ||
+    (input.brief?.helped.length ?? 0) > 0 ||
+    input.sources.some(
+      (s) =>
+        (s.source === "granola" || s.source === "wispr") &&
+        s.found &&
+        !!s.summary?.trim()
+    );
+
+  if (priorOutbound || hasMeetingOrDeepHistory) {
+    const stance: DraftRelationshipStance = priorOutbound
+      ? "follow_up"
+      : "warm_known";
+    return {
+      stance,
+      instructions: `RELATIONSHIP STANCE: ${stance.toUpperCase()}
+- Jason already has history with this person in JasonOS. This is NOT a cold first touch.
+- NEVER reintroduce: no "Jason Kuperman", no "I'm Jason", no "we crossed paths… Jason Kuperman".
+- NEVER dump a career bio (Omnicom years, OUTFRONT years, APAC markets, etc.) unless Warm reconnect is selected AND recall is clearly low.
+- ${
+        stance === "follow_up"
+          ? "Write a short follow-up / nudge that continues the existing thread of interest (e.g. Ground Truth). Assume they already know who Jason is."
+          : "Write as someone they already know. Lead with the live topic or ask, not a reintro."
+      }
+- Keep it short. Pick up the live topic from the relationship brief / history.`,
+    };
+  }
+
+  if (!relationshipContextHasSignal(input)) {
+    return {
+      stance: "first_touch",
+      instructions: `RELATIONSHIP STANCE: FIRST_TOUCH
+- Little or no JasonOS history. A brief who-Jason-is line is allowed only if Cold first touch or Warm reconnect is selected.`,
+    };
+  }
+
+  return {
+    stance: "warm_known",
+    instructions: `RELATIONSHIP STANCE: WARM_KNOWN
+- JasonOS has relationship context. Do not reintroduce with full name or a career bio dump.
+- Use specific facts from the brief/history; write as a continuing relationship.`,
+  };
 }
