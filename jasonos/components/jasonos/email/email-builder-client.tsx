@@ -146,6 +146,7 @@ export function EmailBuilderClient() {
   };
 
   const asRecipient = (c: EmailTemplateContactHit): BuilderRecipient => ({
+    id: c.id,
     name: c.name,
     firm: c.firm,
     title: c.title,
@@ -169,7 +170,12 @@ export function EmailBuilderClient() {
       }
       setDraft(res.draft);
       setStep("preview");
-      toast.success("Draft ready. Edit and send from Mail.");
+      const sources = res.contextSources ?? [];
+      toast.success(
+        sources.length
+          ? `Draft ready using ${sources.join(", ")}. Edit and send from Mail.`
+          : "Draft ready (no prior JasonOS history found for this contact). Edit and send from Mail."
+      );
     });
   };
 
@@ -551,7 +557,7 @@ function QuestionsStep({
           {pending ? (
             <>
               <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-              Drafting…
+              Reading history + drafting…
             </>
           ) : (
             <>
