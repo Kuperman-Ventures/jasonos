@@ -129,6 +129,13 @@ export function mergeDoneCommitments<
   });
 }
 
+/** Turn a thrown brief failure into the sentence shown on the contact card. */
+export function briefActionError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : "Brief failed.";
+  const message = raw.replace(/\u001b\[[0-9;]*m/g, "").replace(/\s+/g, " ").trim();
+  return message || "Brief failed.";
+}
+
 export function briefSourceLinkLabel(source: {
   type: string;
   date: string;
