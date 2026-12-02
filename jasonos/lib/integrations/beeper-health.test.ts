@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  beeperSyncDeadlines,
+  beeperSyncPastDeadline,
   beeperUnavailableMessage,
   describeBeeperTokenProblem,
   interpretBeeperAuthStatuses,
@@ -96,5 +98,32 @@ describe("beeperUnavailableMessage", () => {
       }),
       /timed out reaching https:\/\/jasons-mac-mini\.tail3a2028\.ts\.net/
     );
+  });
+});
+
+describe("beeperSyncDeadlines", () => {
+  it("reserves time at the end for insert + sync_log", () => {
+    const now = 1_000_000;
+    const { budgetMs, deadlineAt, fetchDeadlineAt } = beeperSyncDeadlines({
+      now,
+      budgetMs: 55_000,
+      reserveMs: 10_000,
+    });
+    assert.equal(budgetMs, 55_000);
+    assert.equal(deadlineAt, now + 55_000);
+    assert.equal(fetchDeadlineAt, now + 45_000);
+    assert.equal(beeperSyncPastDeadline(fetchDeadlineAt, now + 44_999), false);
+    assert.equal(beeperSyncPastDeadline(fetchDeadlineAt, now + 45_000), true);
+  });
+
+  it("clamps tiny budgets so Sync can still probe Desktop", () => {
+    const { budgetMs, fetchDeadlineAt, deadlineAt } = beeperSyncDeadlines({
+      now: 0,
+      budgetMs: 1_000,
+      reserveMs: 10_000,
+    });
+    assert.equal(budgetMs, 15_000);
+    assert.ok(fetchDeadlineAt >= 10_000);
+    assert.ok(deadlineAt > fetchDeadlineAt);
   });
 });

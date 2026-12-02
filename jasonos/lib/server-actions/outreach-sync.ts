@@ -77,6 +77,10 @@ import {
   fetchBeeperTouchCandidatesForContact,
   isBeeperConfigured,
 } from "@/lib/integrations/beeper";
+import {
+  beeperSyncDeadlines,
+  beeperSyncPastDeadline,
+} from "@/lib/integrations/beeper-health";
 import { hasFullPersonName } from "@/lib/outreach/beeper-match";
 import { etEndOfWorkWeekYmd, gmailAfterSlashDate } from "@/lib/dates";
 import {
@@ -836,10 +840,16 @@ export async function getUpcomingCalendarMeetings(opts?: {
 export async function syncOutreachFromBeeper(opts?: {
   daysBack?: number;
   runId?: string;
+  /** Wall-clock budget so Sync always finishes and writes sync_log. */
+  budgetMs?: number;
 }): Promise<SyncResult> {
   const daysBack = Math.max(1, Math.min(90, opts?.daysBack ?? 30));
   const log = (payload: Record<string, unknown>) =>
     recordSyncState("beeper", payload, opts?.runId);
+  const { fetchDeadlineAt } = beeperSyncDeadlines({
+    budgetMs: opts?.budgetMs,
+    reserveMs: 10_000,
+  });
 
   if (!process.env.SUPABASE_SERVICE_ROLE_KEY) {
     return errorResult("beeper", "Supabase service role is not configured.");
@@ -852,11 +862,14 @@ export async function syncOutreachFromBeeper(opts?: {
   }
 
   try {
-    const candidates = await fetchBeeperTouchCandidates({
+    const fetched = await fetchBeeperTouchCandidates({
       daysBack,
-      maxChats: 200,
+      maxChats: 80,
       includeInbound: true,
+      deadlineAt: fetchDeadlineAt,
     });
+    const candidates = fetched.candidates;
+    let truncated = fetched.truncated;
     const lookup = await buildContactLookup();
     if (!lookup.rows.length) {
       await log({
@@ -866,6 +879,10 @@ export async function syncOutreachFromBeeper(opts?: {
         candidates: candidates.length,
         skipped: candidates.length,
         daysBack,
+        chatsConsidered: fetched.chatsConsidered,
+        chatsScanned: fetched.chatsScanned,
+        chatsFailed: fetched.chatsFailed,
+        truncated,
         note: "No contacts to match.",
       });
       return {
@@ -927,10 +944,18 @@ export async function syncOutreachFromBeeper(opts?: {
     let namedLookups = 0;
     let namedMatched = 0;
     const namedMisses: string[] = [];
-    const dueQueue = [...dueUnmatched];
+    const dueQueue = beeperSyncPastDeadline(fetchDeadlineAt)
+      ? []
+      : [...dueUnmatched];
+    if (dueUnmatched.length && dueQueue.length === 0) truncated = true;
     await Promise.all(
       Array.from({ length: Math.min(2, dueQueue.length) }, async () => {
         while (dueQueue.length) {
+          if (beeperSyncPastDeadline(fetchDeadlineAt)) {
+            truncated = true;
+            dueQueue.length = 0;
+            return;
+          }
           const contact = dueQueue.shift();
           if (!contact) return;
           namedLookups += 1;
@@ -959,6 +984,7 @@ export async function syncOutreachFromBeeper(opts?: {
             namedMisses.push(contact.name);
             if (err instanceof BeeperUnavailableError) {
               dueQueue.length = 0;
+              truncated = true;
               return;
             }
             console.warn("[outreach-sync.beeper.namedLookup]", contact.name, err);
@@ -987,6 +1013,10 @@ export async function syncOutreachFromBeeper(opts?: {
       namedMatched,
       namedMisses,
       daysBack,
+      chatsConsidered: fetched.chatsConsidered,
+      chatsScanned: fetched.chatsScanned,
+      chatsFailed: fetched.chatsFailed,
+      truncated,
     });
     revalidatePaths();
 
@@ -997,16 +1027,40 @@ export async function syncOutreachFromBeeper(opts?: {
       skipped,
       staged.created
     );
+    if (candidates.length === 0 && fetched.chatsScanned === 0 && truncated) {
+      // Already wrote sync_log above — return soft-skip without a second row.
+      return {
+        ok: true,
+        source: "beeper",
+        matched: 0,
+        inserted: 0,
+        duplicates: 0,
+        cadenceUpdates: 0,
+        skipped: 0,
+        unavailable: true,
+        error:
+          "No Beeper data synced (Sync ran out of time before chats loaded). Keep Beeper Desktop open and Tailscale Funnel up, then hit Sync again.",
+      };
+    }
     if (candidates.length === 0) {
       return {
         ...result,
-        error: "Beeper reachable — no recent 1:1 chats found",
+        error: truncated
+          ? "Beeper reachable — Sync timed out before reading chats"
+          : "Beeper reachable — no recent 1:1 chats found",
       };
     }
     if (touches.length === 0 && skipped > 0) {
       return {
         ...result,
         error: `Beeper found ${candidates.length} messages; none matched contacts (${skipped} unmatched)`,
+      };
+    }
+    if (truncated && insert.inserted === 0) {
+      return {
+        ...result,
+        error:
+          "Beeper Sync finished early to avoid hanging. Keep the Mac Mini awake and hit Sync again for the rest.",
       };
     }
     return result;
@@ -1025,7 +1079,7 @@ export async function syncOutreachFromBeeper(opts?: {
     }
     console.error("[outreach-sync.beeper]", err);
     const msg = err instanceof Error ? err.message : "Beeper sync failed.";
-    await log({ ok: false, error: msg });
+    await log({ ok: false, error: msg }).catch(() => undefined);
     return errorResult("beeper", msg);
   }
 }

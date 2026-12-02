@@ -97,7 +97,10 @@ async function runDailySync() {
     },
     {
       step: "beeper",
-      run: async () => asStep(await syncOutreachFromBeeper({ runId })),
+      // Longer budget than the Sync button — cron has maxDuration 300s and
+      // Beeper runs in parallel with mail/calendar, not alone.
+      run: async () =>
+        asStep(await syncOutreachFromBeeper({ runId, budgetMs: 120_000 })),
     },
     {
       step: "suggested",
