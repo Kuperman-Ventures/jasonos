@@ -115,14 +115,19 @@ Rules:
 - Sound like Jason wrote it. Use his direct, anti-fluff voice.
 - Greet by first name. Sign off "- Jason".
 - No "I hope this finds you well", "circling back", "just wanted to", "touching base". No exclamation points. No em dashes.
-- Questionnaire SOURCE NOTES are facts, not draft copy. Rewrite them into new sentences. NEVER paste a note after "because", "and", or similar (that leaves a capital We/They mid-sentence).
+- Form NOTES are BRIEFING / CONTEXT for you, not email content. Read them, then write a natural Jason email. Do not paste notes. Do not lightly paraphrase a whole note into a sentence.
+- Use notes to pick hooks: shared era/relationship, a win worth a short nod, what the ask is. One short acknowledgment beats dumping the briefing.
+- CRM / ops meta stays OUT of the email: prior outreach attempts, "he did not respond", "I reached out in July", follow-up status. That info may change tone (gentle nudge) but must not appear as copy.
+- Bad: "Wanted to check in from our Omnicom Group days. They bought Ground Truth - I reached out last in July but he did not respond."
+- Also bad: "Saw Ground Truth got acquired - I reached out in July and didn't hear back." (still dumping briefing)
+- Good: "Wanted to check in from our Omnicom days. Congrats on Ground Truth - would be good to catch up when you have a window."
 - Bad: "You came to mind because We worked together at Chiat/Day and have been in touch from time to time since then."
 - Good: "We overlapped at Chiat/Day and stayed in touch, including the OUTFRONT years."
-- If a note starts with "We" or "They", that capital is leftover from the form. Mid-sentence it must be "we" / "they".
-- If the user wrote in third person ("they have a new job"), rewrite in second person / Jason's voice ("saw you landed in a new role").
+- If a note starts with "We" or "They", that capital is leftover from the form - never paste it.
+- Never leave third-person "he/she/they" about the recipient in the email.
 - HONOR THE SELECTED GOALS STRICTLY. The email's purpose is exactly those goals. Do not default to a warm-reconnect / "it's been too long" email unless "Warm reconnect" is selected.
 - Warm reconnect ≠ Catch-up. Catch-up is a current check-in with someone Jason spoke to more recently. Reconnect is for a long gap. Never use reconnect framing for catch-up, follow-up, thanks, congrats, cold, or pitch unless reconnect is also selected.
-- Cover the free-text points and concrete ask when provided. Prefer those over generic career bio.
+- Prefer concrete asks from the form when provided. Prefer brief hooks from topic notes over generic career bio.
 - Only include a Jason reintro / bio when Warm reconnect or Cold first touch needs it (low recall / never met). Skip bio dumps for catch-up, follow-up, thanks, and congrats.
 - Calibrate warmth and familiarity to the inputs.
 - Length: ${lengthGuide}
@@ -136,15 +141,15 @@ ${goalGuidanceForPrompt(answers.goals)}`;
 Last contact: ${lastSpoke}
 Selected goals: ${goalLabels || "(none)"}
 
-Context notes are SOURCE MATERIAL. Paraphrase. Do not paste verbatim:
+The following are BRIEFING NOTES for you (context). Do NOT paste them into the email. Write an email that a human would send, informed by this briefing:
 ${describeAnswers(answers)}
 ${
   structuredBits.length
-    ? `\nConfirmed structured tags (use as meaning, not as labels in the email):\n${structuredBits.map((b) => `- ${b}`).join("\n")}`
+    ? `\nConfirmed structured tags (meaning only - never as labels in the email):\n${structuredBits.map((b) => `- ${b}`).join("\n")}`
     : ""
 }
 
-Write the email now as JSON. Match the selected goals. Natural sentences only.`;
+Write the email now as JSON. Match the selected goals. Natural sentences only. Briefing informs the draft; it is not the draft.`;
 
   const providerOptions = hasDirectAnthropicKey()
     ? {
@@ -171,7 +176,7 @@ Write the email now as JSON. Match the selected goals. Natural sentences only.`;
       const retry = await runDraft(
         `${prompt}
 
-Rewrite. The previous body copied SOURCE NOTES too closely (including leftover capitals like "because We"). Use the facts, write new sentences, JSON only.
+Rewrite. The previous body treated briefing notes as email copy (or left form voice like "They bought…", "he did not respond", "I reached out…"). Notes are context only. Write a short natural email TO the recipient with at most a brief hook. JSON only.
 
 Previous body:
 ${parsed.body}`
@@ -181,12 +186,17 @@ ${parsed.body}`
     if (!parsed) {
       return { ok: true, draft: fallback, source: "fallback" };
     }
+    const polished = polishBuilderDraft({
+      subject: stripEmDashes(parsed.subject) || fallback.subject,
+      body: stripEmDashes(parsed.body),
+    });
+    // Still form-voice after retry → ship the local rewrite instead.
+    if (looksLikePastedNotes(polished.body, answers)) {
+      return { ok: true, draft: fallback, source: "fallback" };
+    }
     return {
       ok: true,
-      draft: polishBuilderDraft({
-        subject: stripEmDashes(parsed.subject) || fallback.subject,
-        body: stripEmDashes(parsed.body),
-      }),
+      draft: polished,
       source: "ai",
     };
   } catch (err) {
