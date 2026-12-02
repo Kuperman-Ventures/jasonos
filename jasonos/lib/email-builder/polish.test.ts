@@ -82,6 +82,28 @@ describe("looksLikePastedNotes", () => {
     );
   });
 
+  it("flags reconnect dump with third-person ask", () => {
+    const body = `Hi Andrew,
+
+It's been too long. You've been on my mind lately. We know each other from our Omnicom Group days. They bought Ground Truth - I reached out last in July but he did not respond.
+
+Looking to meet with him and see if I can play a role in the future of ground truth.
+
+- Jason`;
+    assert.equal(looksLikeFormVoice(body), true);
+    assert.equal(
+      looksLikePastedNotes(body, {
+        ...DEFAULT_ANSWERS,
+        goals: ["meeting"],
+        relationship: "Omnicom Group",
+        detail:
+          "They bought Ground Truth - I reached out last in July but he did not respond",
+        ask: "Looking to meet with him and see if I can play a role in the future of ground truth",
+      }),
+      true
+    );
+  });
+
   it("allows a short fact like a firm name", () => {
     const body =
       "Hi Russel,\n\nWe overlapped at Chiat/Day and stayed in touch, including the OUTFRONT years.\n\n- Jason";

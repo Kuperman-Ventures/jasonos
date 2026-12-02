@@ -1,8 +1,8 @@
 "use server";
 
-// Email Builder — turn the answer set into a first-draft email in Jason's
-// voice. Prefers Claude (direct Anthropic when keyed, else Gateway). Falls
-// back to a locally synthesized draft that weaves answers into prose.
+// Email Builder — turn goals + private briefing notes into a first-draft
+// email in Jason's voice. AI only: if the model is unavailable or returns
+// pasted form notes, return an error and do not ship a local Mad-Libs draft.
 
 import { generateText } from "ai";
 import { heavyModel, hasDirectAnthropicKey } from "@/lib/ai/models";
@@ -16,10 +16,9 @@ import {
   type BuilderAnswers,
 } from "@/lib/email-builder/model";
 import {
-  buildFallbackDraft,
   looksLikePastedNotes,
-} from "@/lib/email-builder/fallback";
-import { polishBuilderDraft } from "@/lib/email-builder/polish";
+  polishBuilderDraft,
+} from "@/lib/email-builder/polish";
 import { resolveAnswerTags } from "@/lib/server-actions/email-builder-phrases";
 import { labelForTag } from "@/lib/email-builder/phrases";
 
@@ -36,8 +35,8 @@ export interface BuilderDraft {
 }
 
 export type GenerateBuilderResult =
-  | { ok: true; draft: BuilderDraft; source: "ai" | "fallback" }
-  | { ok: false; error: string; draft: BuilderDraft; source: "fallback" };
+  | { ok: true; draft: BuilderDraft; source: "ai" }
+  | { ok: false; error: string; draft: null; source: "error" };
 
 function safeParseDraft(text: string): BuilderDraft | null {
   const match = text.match(/\{[\s\S]*\}/);
@@ -56,14 +55,13 @@ function safeParseDraft(text: string): BuilderDraft | null {
   }
 }
 
+const EMPTY_SUBJECT_FALLBACK = "Quick note";
+
 export async function generateBuilderEmail(input: {
   recipient: BuilderRecipient;
   answers: BuilderAnswers;
 }): Promise<GenerateBuilderResult> {
   const { recipient, answers } = input;
-  const fallback = polishBuilderDraft(
-    buildFallbackDraft(recipient, answers)
-  );
   const answerTags = await resolveAnswerTags(answers);
 
   const structuredBits: string[] = [];
@@ -106,50 +104,53 @@ export async function generateBuilderEmail(input: {
     .map((g) => GOAL_OPTIONS.find((o) => o.key === g)?.label ?? g)
     .join(", ");
 
+  const firstName =
+    recipient.name.trim().split(/\s+/)[0] || "there";
+
   const system = `${JASON_CORE_VOICE}
 
 You are drafting a single outbound email FROM Jason. Return STRICT JSON only:
 {"subject": "...", "body": "..."}
 
-Rules:
-- Sound like Jason wrote it. Use his direct, anti-fluff voice.
-- Greet by first name. Sign off "- Jason".
+PRIVATE BRIEFING vs EMAIL:
+- Free-text form fields are PRIVATE BRIEFING for you alone. Brain dump. Never paste them. Never lightly paraphrase a whole note into a sentence.
+- Selected GOALS are the purpose of the email. The ask / intent from goals (and the ask briefing) may appear in the email in Jason's voice.
+- Background facts (how you know them, news, prior outreach) inform tone and hooks. Prior-outreach / no-reply CRM meta must NOT appear as copy.
+- Write like a sharp human email informed by the briefing — multi-sentence prose when needed — not a questionnaire fill-in.
+
+Quality bar (structure / naturalness; keep JasonOS bans below):
+A good reconnect from college context sounds like a real note — shared era, a specific reason you're writing, a short who-you-are if needed, a clear ask — without dumping form notes. Example shape (adapt to THIS recipient and THESE goals; do not copy this story):
+"Hi Kristina, / It's been a long time since Vassar. / I noticed you're on the SiriusXM board and that prompted me to look you up. / Short version of my path: Omnicom including Asia, then OUTFRONT digital transformation; now consulting on AI and marketing. / Would love your read on SiriusXM / and separately to catch up in NYC."
+
+Hard bans:
 - No "I hope this finds you well", "circling back", "just wanted to", "touching base". No exclamation points. No em dashes.
-- Form NOTES are BRIEFING / CONTEXT for you, not email content. Read them, then write a natural Jason email. Do not paste notes. Do not lightly paraphrase a whole note into a sentence.
-- Use notes to pick hooks: shared era/relationship, a win worth a short nod, what the ask is. One short acknowledgment beats dumping the briefing.
-- CRM / ops meta stays OUT of the email: prior outreach attempts, "he did not respond", "I reached out in July", follow-up status. That info may change tone (gentle nudge) but must not appear as copy.
-- Bad: "Wanted to check in from our Omnicom Group days. They bought Ground Truth - I reached out last in July but he did not respond."
-- Also bad: "Saw Ground Truth got acquired - I reached out in July and didn't hear back." (still dumping briefing)
-- Good: "Wanted to check in from our Omnicom days. Congrats on Ground Truth - would be good to catch up when you have a window."
-- Bad: "You came to mind because We worked together at Chiat/Day and have been in touch from time to time since then."
-- Good: "We overlapped at Chiat/Day and stayed in touch, including the OUTFRONT years."
-- If a note starts with "We" or "They", that capital is leftover from the form - never paste it.
-- Never leave third-person "he/she/they" about the recipient in the email.
-- HONOR THE SELECTED GOALS STRICTLY. The email's purpose is exactly those goals. Do not default to a warm-reconnect / "it's been too long" email unless "Warm reconnect" is selected.
-- Warm reconnect ≠ Catch-up. Catch-up is a current check-in with someone Jason spoke to more recently. Reconnect is for a long gap. Never use reconnect framing for catch-up, follow-up, thanks, congrats, cold, or pitch unless reconnect is also selected.
-- Prefer concrete asks from the form when provided. Prefer brief hooks from topic notes over generic career bio.
-- Only include a Jason reintro / bio when Warm reconnect or Cold first touch needs it (low recall / never met). Skip bio dumps for catch-up, follow-up, thanks, and congrats.
-- Calibrate warmth and familiarity to the inputs.
+- No third-person about the recipient ("he", "she", "they bought", "meet with him").
+- No CRM diary lines ("I reached out in July", "he did not respond", "didn't hear back").
+- Do not default to warm-reconnect / "it's been too long" unless "Warm reconnect" is selected.
+- Warm reconnect ≠ Catch-up. Never use reconnect framing for meeting-only, catch-up, follow-up, thanks, congrats, cold, or pitch unless reconnect is also selected.
+- Only include a Jason bio when Warm reconnect or Cold first touch needs it (low recall / never met), or when the ask genuinely needs a short credential. Skip bio dumps for pure catch-up / thanks / congrats.
 - Length: ${lengthGuide}
-- When "Book a meeting" is selected, close with a specific low-friction ask (20-30 minutes, next couple of weeks). If it is NOT selected, do not invent a meeting ask.
-- Do not invent facts, shared history, or numbers that aren't given.
+- When "Book a meeting" is selected, close with a specific low-friction ask (20-30 minutes, next couple of weeks) unless the ask briefing already implies a clearer meeting ask — then write that ask in second person.
+- Do not invent facts, shared history, or numbers that aren't in the briefing.
 
 Goal-specific instructions:
-${goalGuidanceForPrompt(answers.goals)}`;
+${goalGuidanceForPrompt(answers.goals)}
+
+Greet ${JSON.stringify(firstName)}. Sign off "- Jason".`;
 
   const prompt = `Recipient: ${recipientLine || recipient.name}
 Last contact: ${lastSpoke}
-Selected goals: ${goalLabels || "(none)"}
+Selected goals (THIS is what the email is for): ${goalLabels || "(none)"}
 
-The following are BRIEFING NOTES for you (context). Do NOT paste them into the email. Write an email that a human would send, informed by this briefing:
+PRIVATE BRIEFING (context only — do not paste; goals may appear in the email as natural asks):
 ${describeAnswers(answers)}
 ${
   structuredBits.length
-    ? `\nConfirmed structured tags (meaning only - never as labels in the email):\n${structuredBits.map((b) => `- ${b}`).join("\n")}`
+    ? `\nConfirmed structured tags (meaning only):\n${structuredBits.map((b) => `- ${b}`).join("\n")}`
     : ""
 }
 
-Write the email now as JSON. Match the selected goals. Natural sentences only. Briefing informs the draft; it is not the draft.`;
+Write the finished email as JSON. Natural Jason prose. Briefing informs; it is not the draft.`;
 
   const providerOptions = hasDirectAnthropicKey()
     ? {
@@ -158,6 +159,13 @@ Write the email now as JSON. Match the selected goals. Natural sentences only. B
         },
       }
     : undefined;
+
+  const fail = (error: string): GenerateBuilderResult => ({
+    ok: false,
+    error,
+    draft: null,
+    source: "error",
+  });
 
   const runDraft = async (userContent: string) => {
     const { text } = await generateText({
@@ -176,24 +184,31 @@ Write the email now as JSON. Match the selected goals. Natural sentences only. B
       const retry = await runDraft(
         `${prompt}
 
-Rewrite. The previous body treated briefing notes as email copy (or left form voice like "They bought…", "he did not respond", "I reached out…"). Notes are context only. Write a short natural email TO the recipient with at most a brief hook. JSON only.
+Rewrite. The previous body treated private briefing as email copy (form voice, third person, CRM meta, or near-verbatim notes). Write a natural email TO the recipient. Goals may appear; briefing must not be pasted. JSON only.
 
 Previous body:
 ${parsed.body}`
       );
       if (retry) parsed = retry;
     }
+
     if (!parsed) {
-      return { ok: true, draft: fallback, source: "fallback" };
+      return fail(
+        "Couldn't get a usable draft from the AI. Try again in a moment — no local filler draft."
+      );
     }
+
     const polished = polishBuilderDraft({
-      subject: stripEmDashes(parsed.subject) || fallback.subject,
+      subject: stripEmDashes(parsed.subject) || EMPTY_SUBJECT_FALLBACK,
       body: stripEmDashes(parsed.body),
     });
-    // Still form-voice after retry → ship the local rewrite instead.
+
     if (looksLikePastedNotes(polished.body, answers)) {
-      return { ok: true, draft: fallback, source: "fallback" };
+      return fail(
+        "The AI still treated your notes as email copy. Try again — or trim the briefing and regenerate."
+      );
     }
+
     return {
       ok: true,
       draft: polished,
@@ -201,12 +216,8 @@ ${parsed.body}`
     };
   } catch (err) {
     console.error("[email-builder.generateBuilderEmail]", err);
-    return {
-      ok: false,
-      error:
-        "Couldn't reach the drafting model - here's a starter draft you can edit.",
-      draft: fallback,
-      source: "fallback",
-    };
+    return fail(
+      "Couldn't reach the drafting model. No draft was created — try again when AI is available."
+    );
   }
 }
