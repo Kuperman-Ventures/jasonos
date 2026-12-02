@@ -18,6 +18,7 @@ import {
   restoreBrandCaps,
   stripEmDashes,
 } from "@/lib/email-templates/render";
+import { loadEmailBuilderRelationshipContext } from "@/lib/server-actions/email-builder-context";
 
 function parseText(raw: string): string | null {
   const match = raw.match(/\{[\s\S]*\}/);
@@ -180,16 +181,17 @@ export type DraftTemplateEmailResult = {
   body: string;
   values: Record<string, string>;
   source: "ai" | "fallback";
+  contextSources: string[];
 };
 
 /**
- * Draft the full email from a Custom Comms template + form notes.
- * Prefer AI so relationship facts are woven naturally (college vs workplace,
- * never-worked-together, etc.). Fall back to local slot fit + render.
+ * Draft the full email from a Custom Comms template + form notes + JasonOS
+ * relationship history for the selected contact.
  */
 export async function draftTemplateEmail(input: {
   templateId: string;
   values: Record<string, string>;
+  contactId?: string | null;
   recipientName?: string;
   recipientFirm?: string | null;
   recipientEmail?: string | null;
@@ -201,13 +203,29 @@ export async function draftTemplateEmail(input: {
       body: "",
       values: input.values,
       source: "fallback",
+      contextSources: [],
     };
   }
 
   const fallback = buildDeterministicTemplateDraft(tmpl, input.values);
+  const emptyContext = { promptBlock: "", hasSignal: false, sourceNames: [] as string[] };
 
-  if (!needsAiDraft(tmpl)) {
-    return { ...fallback, source: "fallback" };
+  const relationship = input.contactId?.trim()
+    ? await loadEmailBuilderRelationshipContext({
+        contactId: input.contactId.trim(),
+        recipient: {
+          name: input.recipientName ?? input.values.name ?? "",
+          firm: input.recipientFirm ?? null,
+          title: null,
+          email: input.recipientEmail ?? null,
+        },
+      })
+    : emptyContext;
+
+  // Always AI-draft when we have JasonOS history for this contact — even
+  // name-only templates should use the relationship brief / email history.
+  if (!needsAiDraft(tmpl) && !relationship.hasSignal) {
+    return { ...fallback, source: "fallback", contextSources: relationship.sourceNames };
   }
 
   const name = (input.values.name ?? "").trim() || "there";
@@ -232,15 +250,16 @@ Return STRICT JSON only:
 Rules:
 - Sound like Jason wrote it. Direct, anti-fluff. No exclamation points. No em dashes.
 - Greet by first name (${JSON.stringify(name)}). Sign off "Best," then "Jason" on the next line (or match the template's sign-off).
-- Form NOTES are SOURCE MATERIAL. Rewrite into natural sentences. NEVER paste notes after "at", "because", "back at", or similar.
+- Form NOTES are private briefing. Rewrite into natural sentences. NEVER paste notes after "at", "because", "back at", or similar.
+- JASONOS RELATIONSHIP CONTEXT is live history from the contact card (relationship brief, Gmail, meetings, touches). Prefer it for facts about past communication. Do not paste threads or CRM diary lines.
 - Bad: "We worked together back at Never worked together but went to college together..."
 - Good: "We went to Vassar together and never worked together, which feels like several lifetimes ago now."
 - If notes say they never worked together / only college / haven't spoken since, say that. Do NOT invent a shared job or employer.
 - If notes are a short company/project name, the classic "we worked together back at X" frame is fine.
 - Keep the template's intent and tone (acknowledge public success when that is the template, etc.).
-- Keep Jason's bio roughly aligned with the template (OUTFRONT, Omnicom Asia, fractional CMO, AI tooling) unless the template is short and skips bio.
+- Keep Jason's bio roughly aligned with the template (OUTFRONT, Omnicom Asia, fractional CMO, AI tooling) unless the template is short and skips bio — or JasonOS history already covers recent shared context.
 - Subject should match the template's idea (e.g. "From the Vassar College days") using the era/notes - not a generic subject.
-- Do not invent facts, numbers, or shared history that are not in the notes or template.
+- Do not invent facts, numbers, or shared history that are not in the notes, template, or JasonOS relationship context.
 - Preserve brand caps: Chiat/Day, OUTFRONT, TBWA, Omnicom.`;
 
   const prompt = `Template: ${tmpl.title} (${tmpl.id})
@@ -254,12 +273,14 @@ ${tmpl.bodyTemplate}
 
 Recipient: ${recipientLine || name}
 
-SOURCE NOTES (paraphrase; do not paste):
+${relationship.promptBlock || "(No JasonOS relationship context loaded for this contact.)"}
+
+SOURCE NOTES from the form (paraphrase; do not paste):
 ${notesBlock || "(none beyond the name)"}
 
 Filled name: ${JSON.stringify(name)}
 
-Write the finished email now as JSON. Natural sentences only.`;
+Write the finished email now as JSON. Natural sentences grounded in JasonOS context + form notes.`;
 
   const providerOptions = hasDirectAnthropicKey()
     ? { anthropic: { thinking: { type: "disabled" as const } } }
@@ -290,16 +311,25 @@ ${JSON.stringify(draft)}`
       if (retry) draft = retry;
     }
     if (!draft || draftLooksBad(draft, input.values)) {
-      return { ...fallback, source: "fallback" };
+      return {
+        ...fallback,
+        source: "fallback",
+        contextSources: relationship.sourceNames,
+      };
     }
     return {
       subject: stripEmDashes(restoreBrandCaps(draft.subject)),
       body: stripEmDashes(restoreBrandCaps(draft.body)),
       values: fallback.values,
       source: "ai",
+      contextSources: relationship.sourceNames,
     };
   } catch (err) {
     console.error("[email-templates.draftTemplateEmail]", err);
-    return { ...fallback, source: "fallback" };
+    return {
+      ...fallback,
+      source: "fallback",
+      contextSources: relationship.sourceNames,
+    };
   }
 }

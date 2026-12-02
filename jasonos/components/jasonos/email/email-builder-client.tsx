@@ -56,6 +56,7 @@ export function EmailBuilderClient() {
   );
   const [answers, setAnswers] = useState<BuilderAnswers>(DEFAULT_ANSWERS);
   const [draft, setDraft] = useState<BuilderDraft | null>(null);
+  const [contextSources, setContextSources] = useState<string[]>([]);
   const [pending, startTransition] = useTransition();
   const [phrases, setPhrases] = useState<BuilderPhrase[]>([]);
   // "remember" and "tone" follow the closeness slider until the user drags
@@ -168,9 +169,10 @@ export function EmailBuilderClient() {
         toast.error(res.error);
         return;
       }
-      setDraft(res.draft);
-      setStep("preview");
       const sources = res.contextSources ?? [];
+      setDraft(res.draft);
+      setContextSources(sources);
+      setStep("preview");
       toast.success(
         sources.length
           ? `Draft ready using ${sources.join(", ")}. Edit and send from Mail.`
@@ -206,6 +208,7 @@ export function EmailBuilderClient() {
     setRecipient(null);
     setAnswers(DEFAULT_ANSWERS);
     setDraft(null);
+    setContextSources([]);
     setLinked({ remember: true, tone: true });
   };
 
@@ -252,6 +255,7 @@ export function EmailBuilderClient() {
         <PreviewStep
           recipient={recipient}
           draft={draft}
+          contextSources={contextSources}
           onChange={setDraft}
           onBack={() => setStep("questions")}
           onRegenerate={generate}
@@ -574,6 +578,7 @@ function QuestionsStep({
 function PreviewStep({
   recipient,
   draft,
+  contextSources,
   onChange,
   onBack,
   onRegenerate,
@@ -584,6 +589,7 @@ function PreviewStep({
 }: {
   recipient: EmailTemplateContactHit;
   draft: BuilderDraft;
+  contextSources: string[];
   onChange: (d: BuilderDraft) => void;
   onBack: () => void;
   onRegenerate: () => void;
@@ -641,6 +647,11 @@ function PreviewStep({
             Tweak anything below, then open Apple Mail with To, subject, and
             body filled in. Do the final edit and send there - JasonOS picks up
             the send from your synced inbox.
+          </p>
+          <p className="mt-1.5 text-[11px] text-muted-foreground">
+            {contextSources.length
+              ? `Used JasonOS context: ${contextSources.join(", ")}.`
+              : "No JasonOS relationship history was found for this contact."}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">

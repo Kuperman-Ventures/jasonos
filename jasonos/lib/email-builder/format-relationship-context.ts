@@ -40,43 +40,44 @@ export function formatRelationshipContextForPrompt(
     "JASONOS RELATIONSHIP CONTEXT (live history for this contact — briefing only, do not paste):"
   );
 
-  if (input.brief?.summary?.trim()) {
-    lines.push("[relationship_brief]");
-    lines.push(clip(input.brief.summary, 1200));
-    lines.push("");
-  }
-
   if (input.brief) {
+    lines.push("[relationship_brief]");
+    if (input.brief.summary?.trim()) {
+      lines.push(clip(input.brief.summary, 1500));
+    }
+    if (input.brief.helped.length) {
+      lines.push("Helped / value exchanged:");
+      for (const h of input.brief.helped.slice(0, 8)) {
+        lines.push(`- ${h.text}`);
+      }
+    }
     const open = input.brief.commitments.filter(
       (c) => c.status === "open" || c.status === "awaiting" || c.status === "overdue"
     );
     if (open.length) {
-      lines.push("[open_commitments]");
+      lines.push("Open commitments:");
       for (const c of open.slice(0, 8)) {
         lines.push(
           `- (${c.direction}, ${c.status}) ${c.text}${c.due ? ` due ${c.due}` : ""}`
         );
       }
-      lines.push("");
     }
     if (input.brief.topics.length) {
-      lines.push("[topics]");
-      for (const t of input.brief.topics.slice(0, 6)) {
+      lines.push("Topics:");
+      for (const t of input.brief.topics.slice(0, 8)) {
         lines.push(`- ${t.text}`);
       }
-      lines.push("");
     }
     if (input.brief.remember.length) {
-      lines.push("[remember]");
-      for (const r of input.brief.remember.slice(0, 6)) {
+      lines.push("Remember:");
+      for (const r of input.brief.remember.slice(0, 8)) {
         lines.push(`- ${r.text}`);
       }
-      lines.push("");
     }
     if (input.brief.nextMove?.text) {
-      lines.push(`[next_move] ${input.brief.nextMove.text}`);
-      lines.push("");
+      lines.push(`Suggested next move: ${input.brief.nextMove.text}`);
     }
+    lines.push("");
   }
 
   if (input.stats) {
@@ -130,7 +131,29 @@ export function formatRelationshipContextForPrompt(
 export function relationshipContextHasSignal(
   input: RelationshipContextInput
 ): boolean {
-  if (input.brief?.summary?.trim()) return true;
+  if (input.brief) {
+    if (input.brief.summary?.trim()) return true;
+    if (input.brief.helped.length) return true;
+    if (input.brief.topics.length) return true;
+    if (input.brief.commitments.length) return true;
+    if (input.brief.remember.length) return true;
+    if (input.brief.nextMove?.text) return true;
+  }
   if (input.recentTouches.length > 0) return true;
   return input.sources.some((s) => s.found && !!s.summary?.trim());
+}
+
+/** Labels for the UI toast / preview — includes relationship_brief when present. */
+export function relationshipContextSourceLabels(
+  input: RelationshipContextInput
+): string[] {
+  const names: string[] = [];
+  if (relationshipContextHasSignal({ ...input, sources: [], recentTouches: [] })) {
+    names.push("relationship_brief");
+  }
+  for (const s of input.sources) {
+    if (s.found && s.summary?.trim()) names.push(s.source);
+  }
+  if (input.recentTouches.length) names.push("touches");
+  return names;
 }

@@ -141,8 +141,9 @@ You are drafting a single outbound email FROM Jason. Return STRICT JSON only:
 
 PRIVATE BRIEFING vs EMAIL:
 - Free-text form fields are PRIVATE BRIEFING for you alone. Brain dump. Never paste them. Never lightly paraphrase a whole note into a sentence.
-- JASONOS RELATIONSHIP CONTEXT is live history from Gmail, meetings (Granola/Wispr), CRM, touches, and the relationship brief. Use it the same way — facts and open loops that inform a natural email. Do not paste threads or CRM diary lines.
+- JASONOS RELATIONSHIP CONTEXT is live history from the contact card: relationship brief, Gmail, meetings (Granola/Wispr), CRM, touches. You MUST use specific facts from it (topics, open loops, last touch, next move) so the email could only be about this person. Do not paste threads or CRM diary lines.
 - Prefer JasonOS history over form notes when they conflict on facts about past communication.
+- If a relationship brief / next move is present, the email should clearly reflect that reality (e.g. prior outbound with no reply → short nudge; Ground Truth interest → ask in second person).
 - Selected GOALS are the purpose of the email. The ask / intent from goals (and the ask briefing) may appear in the email in Jason's voice.
 - Background facts (how you know them, news, prior outreach) inform tone and hooks. Prior-outreach / no-reply CRM meta must NOT appear as copy — but DO use that history to calibrate (gentle nudge vs cold reopen vs reply).
 - Write like a sharp human email informed by the briefing + JasonOS history — multi-sentence prose when needed — not a questionnaire fill-in.

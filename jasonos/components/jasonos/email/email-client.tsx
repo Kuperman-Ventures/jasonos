@@ -19,19 +19,19 @@ const SECTIONS: {
     label: "Templates",
     icon: <LayoutTemplate className="h-4 w-4" />,
     blurb:
-      "Proven reconnection notes. Pick one, choose a contact, fill the blanks, open in Apple Mail.",
+      "Pick a template and a contact. Drafts pull that contact's JasonOS relationship brief and history — not just the blanks.",
   },
   {
     id: "builder",
     label: "Email Builder",
     icon: <Wand2 className="h-4 w-4" />,
     blurb:
-      "No template fits? Pick goals, dump private briefing, and draft from JasonOS relationship history in your voice.",
+      "Pick goals and private briefing. Drafts pull the same JasonOS relationship brief / email / meeting history the contact card uses.",
   },
 ];
 
 export function EmailClient() {
-  const [section, setSection] = useState<Section>("templates");
+  const [section, setSection] = useState<Section>("builder");
   const active = SECTIONS.find((s) => s.id === section)!;
 
   return (

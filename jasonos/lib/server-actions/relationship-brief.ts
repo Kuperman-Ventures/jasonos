@@ -149,6 +149,14 @@ function rowToBrief(
   };
 }
 
+/** Cached brief row only — no stats/meetings fan-out. For draft prompts. */
+export async function getCachedRelationshipBrief(
+  contactId: string
+): Promise<RelationshipBrief | null> {
+  if (!hasConfig() || !contactId) return null;
+  return loadBriefRow(contactId);
+}
+
 export async function getRelationshipBrief(
   contactId: string
 ): Promise<{
