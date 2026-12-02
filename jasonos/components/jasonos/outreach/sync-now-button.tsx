@@ -300,9 +300,34 @@ export function SyncNowButton({ initial = [] }: SyncNowButtonProps) {
       })();
 
       const beeperJob = (async () => {
-        const result = await syncOutreachFromBeeper({ runId });
-        patchStep("beeper", stepFromResult(result));
-        return result;
+        // Beeper over Funnel used to hang past the server-action kill with no
+        // sync_log row while Test Connection still looked fine. Budget + catch
+        // so the step always finishes in the panel.
+        try {
+          const result = await syncOutreachFromBeeper({
+            runId,
+            budgetMs: 55_000,
+          });
+          patchStep("beeper", stepFromResult(result));
+          return result;
+        } catch (err) {
+          const soft = {
+            ok: true as const,
+            source: "beeper" as const,
+            matched: 0,
+            inserted: 0,
+            duplicates: 0,
+            cadenceUpdates: 0,
+            skipped: 0,
+            unavailable: true,
+            error:
+              err instanceof Error
+                ? `No Beeper data synced (${err.message}). Keep Desktop open and Funnel up, then Sync again.`
+                : "No Beeper data synced (Sync timed out). Keep Desktop open and Funnel up, then Sync again.",
+          };
+          patchStep("beeper", stepFromResult(soft));
+          return soft;
+        }
       })();
 
       const suggestedJob = (async () => {
