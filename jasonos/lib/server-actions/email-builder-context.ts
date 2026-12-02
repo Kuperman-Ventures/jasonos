@@ -21,9 +21,11 @@ import {
 } from "@/lib/server-actions/draft-from-history";
 import { getCachedRelationshipBrief } from "@/lib/server-actions/relationship-brief";
 import {
+  draftStanceFromRelationshipContext,
   formatRelationshipContextForPrompt,
   relationshipContextHasSignal,
   relationshipContextSourceLabels,
+  type DraftRelationshipStance,
   type RelationshipContextInput,
 } from "@/lib/email-builder/format-relationship-context";
 
@@ -31,6 +33,8 @@ export type EmailBuilderRelationshipContext = {
   promptBlock: string;
   hasSignal: boolean;
   sourceNames: string[];
+  stance: DraftRelationshipStance;
+  stanceInstructions: string;
 };
 
 function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
@@ -200,10 +204,17 @@ export async function loadEmailBuilderRelationshipContext(input: {
     brief: briefResult,
     stats: null,
   };
+  const stance = draftStanceFromRelationshipContext(packed);
 
   return {
-    promptBlock: formatRelationshipContextForPrompt(packed),
+    promptBlock: [
+      formatRelationshipContextForPrompt(packed),
+      "",
+      stance.instructions,
+    ].join("\n"),
     hasSignal: relationshipContextHasSignal(packed),
     sourceNames: relationshipContextSourceLabels(packed),
+    stance: stance.stance,
+    stanceInstructions: stance.instructions,
   };
 }

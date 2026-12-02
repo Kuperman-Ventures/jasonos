@@ -18,6 +18,7 @@ import {
   restoreBrandCaps,
   stripEmDashes,
 } from "@/lib/email-templates/render";
+import { looksLikeUnwantedReintro } from "@/lib/email-builder/polish";
 import { loadEmailBuilderRelationshipContext } from "@/lib/server-actions/email-builder-context";
 
 function parseText(raw: string): string | null {
@@ -159,9 +160,11 @@ function describeFieldNotes(
 
 function draftLooksBad(
   draft: { subject: string; body: string },
-  values: Record<string, string>
+  values: Record<string, string>,
+  opts?: { banReintro?: boolean }
 ): boolean {
   if (looksLikeBrokenTemplateFill(draft.body)) return true;
+  if (opts?.banReintro && looksLikeUnwantedReintro(draft.body)) return true;
   const notes = Object.values(values)
     .map((v) => v.trim())
     .filter((v) => v.split(/\s+/).length >= 5);
@@ -208,7 +211,13 @@ export async function draftTemplateEmail(input: {
   }
 
   const fallback = buildDeterministicTemplateDraft(tmpl, input.values);
-  const emptyContext = { promptBlock: "", hasSignal: false, sourceNames: [] as string[] };
+  const emptyContext = {
+    promptBlock: "",
+    hasSignal: false,
+    sourceNames: [] as string[],
+    stance: "first_touch" as const,
+    stanceInstructions: "",
+  };
 
   const relationship = input.contactId?.trim()
     ? await loadEmailBuilderRelationshipContext({
@@ -257,9 +266,10 @@ Rules:
 - If notes say they never worked together / only college / haven't spoken since, say that. Do NOT invent a shared job or employer.
 - If notes are a short company/project name, the classic "we worked together back at X" frame is fine.
 - Keep the template's intent and tone (acknowledge public success when that is the template, etc.).
-- Keep Jason's bio roughly aligned with the template (OUTFRONT, Omnicom Asia, fractional CMO, AI tooling) unless the template is short and skips bio — or JasonOS history already covers recent shared context.
+- Keep Jason's bio roughly aligned with the template ONLY on true first-touch / low-recall reconnect. If JasonOS has history (prior email, brief, meetings), skip the bio entirely and write a short follow-up.
 - Subject should match the template's idea (e.g. "From the Vassar College days") using the era/notes - not a generic subject.
 - Do not invent facts, numbers, or shared history that are not in the notes, template, or JasonOS relationship context.
+- Never reintroduce as "Jason Kuperman" or dump Omnicom/OUTFRONT career bio when JasonOS already has history with this person — treat that as a follow-up.
 - Preserve brand caps: Chiat/Day, OUTFRONT, TBWA, Omnicom.`;
 
   const prompt = `Template: ${tmpl.title} (${tmpl.id})
@@ -280,7 +290,7 @@ ${notesBlock || "(none beyond the name)"}
 
 Filled name: ${JSON.stringify(name)}
 
-Write the finished email now as JSON. Natural sentences grounded in JasonOS context + form notes.`;
+Write the finished email now as JSON. Natural sentences grounded in JasonOS context + form notes. Honor RELATIONSHIP STANCE.`;
 
   const providerOptions = hasDirectAnthropicKey()
     ? { anthropic: { thinking: { type: "disabled" as const } } }
@@ -297,20 +307,22 @@ Write the finished email now as JSON. Natural sentences grounded in JasonOS cont
     return parseDraft(text);
   };
 
+  const banReintro = relationship.stance !== "first_touch";
+
   try {
     let draft = await run(prompt);
-    if (draft && draftLooksBad(draft, input.values)) {
+    if (draft && draftLooksBad(draft, input.values, { banReintro })) {
       const retry = await run(
         `${prompt}
 
-Rewrite. The previous draft either pasted form notes or forced a workplace frame that contradicts the notes (e.g. "worked together back at Never worked together..."). Use the facts; write new sentences; JSON only.
+Rewrite. The previous draft pasted form notes, forced a workplace frame that contradicts the notes, OR reintroduced Jason / dumped a career bio when JasonOS already has history. Write a short follow-up they already know — no "Jason Kuperman", no Omnicom/OUTFRONT bio. JSON only.
 
 Previous:
 ${JSON.stringify(draft)}`
       );
       if (retry) draft = retry;
     }
-    if (!draft || draftLooksBad(draft, input.values)) {
+    if (!draft || draftLooksBad(draft, input.values, { banReintro })) {
       return {
         ...fallback,
         source: "fallback",
