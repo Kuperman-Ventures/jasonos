@@ -73,6 +73,71 @@ export function relationshipClause(raw: string): string {
 }
 
 /**
+ * Form notes talk about the recipient in third person ("They bought X",
+ * "he did not respond"). Outbound email must talk TO them.
+ */
+export function rewriteFormNotesToRecipientVoice(raw: string): string {
+  let s = note(raw);
+  if (!s) return "";
+
+  // Prior outreach that got no reply — never leave "he/she did not respond".
+  s = s.replace(
+    /\bI reached out (?:last )?in (\w+)(?:\s+\d{4})?\s*[,;:-]?\s*(?:but|and)\s+(?:he|she|they)\s+(?:did not|didn't)\s+respond\b/gi,
+    "I reached out in $1 and didn't hear back"
+  );
+  s = s.replace(
+    /\b(?:but|and)\s+(?:he|she|they)\s+(?:did not|didn't)\s+respond\b/gi,
+    "and didn't hear back"
+  );
+  s = s.replace(
+    /\b(?:he|she|they)\s+(?:did not|didn't)\s+respond\b/gi,
+    "didn't hear back"
+  );
+
+  // Acquisition / deal notes.
+  const bought = s.match(
+    /\b(?:they|he|she|you)\s+bought\s+(.+?)(?:\s*[-–—,:;]|\s+I\s+|\.|$)/i
+  );
+  if (bought) {
+    const target = note(bought[1] ?? "").replace(/[.!?]+$/g, "");
+    const rest = note(
+      s
+        .slice((bought.index ?? 0) + bought[0].length)
+        .replace(/^[\s\-–—,:;]+/, "")
+    );
+    const lead =
+      target.length > 0
+        ? `Saw ${target} got acquired`
+        : "Saw the acquisition";
+    s = rest ? `${lead} - ${rest}` : lead;
+  } else {
+    s = s
+      .replace(/\bThey bought\b/gi, "You bought")
+      .replace(/\bHe bought\b/gi, "You bought")
+      .replace(/\bShe bought\b/gi, "You bought");
+  }
+
+  s = s
+    .replace(/\bThey have\b/gi, "You have")
+    .replace(/\bThey've\b/gi, "You've")
+    .replace(/\bThey're\b/gi, "You're")
+    .replace(/\bTheir\b/gi, "Your")
+    .replace(/\bHe has\b/gi, "You have")
+    .replace(/\bShe has\b/gi, "You have")
+    .replace(/\bHe is\b/gi, "You are")
+    .replace(/\bShe is\b/gi, "You are")
+    .replace(/\bHe's\b/gi, "You're")
+    .replace(/\bShe's\b/gi, "You're");
+
+  // Leftover sentence-subject "They/He/She" about the recipient.
+  s = s.replace(/(^|[.!?]\s+)(They|He|She)\b/g, (_all, lead: string) => {
+    return `${lead}You`;
+  });
+
+  return note(s);
+}
+
+/**
  * Rewrite a "what to talk about" note into Jason's voice.
  * "They have a new job" → "Saw you landed in a new role..."
  */
@@ -98,13 +163,7 @@ export function detailSentence(raw: string, goal: string | null): string {
     return endsWithSentencePunct(t) ? t : `${t}.`;
   }
 
-  let rewritten = t
-    .replace(/\bThey have\b/gi, "You have")
-    .replace(/\bThey've\b/gi, "You've")
-    .replace(/\bThey're\b/gi, "You're")
-    .replace(/\bTheir\b/gi, "Your")
-    .replace(/\bHe has\b/gi, "You have")
-    .replace(/\bShe has\b/gi, "You have");
+  let rewritten = rewriteFormNotesToRecipientVoice(t);
 
   if (goal === "thanks" && !/^thank/i.test(rewritten)) {
     rewritten = `Thank you for ${asClause(rewritten).replace(/^(for\s+)/i, "")}`;

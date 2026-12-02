@@ -119,7 +119,9 @@ Rules:
 - Bad: "You came to mind because We worked together at Chiat/Day and have been in touch from time to time since then."
 - Good: "We overlapped at Chiat/Day and stayed in touch, including the OUTFRONT years."
 - If a note starts with "We" or "They", that capital is leftover from the form. Mid-sentence it must be "we" / "they".
-- If the user wrote in third person ("they have a new job"), rewrite in second person / Jason's voice ("saw you landed in a new role").
+- If the user wrote in third person ("they have a new job", "They bought Ground Truth", "he did not respond"), rewrite in second person / Jason's voice. Never leave third-person "he/she/they" about the recipient in the email.
+- Bad: "Wanted to check in from our Omnicom Group days. They bought Ground Truth - I reached out last in July but he did not respond."
+- Good: "Wanted to check in from our Omnicom Group days. Saw Ground Truth got acquired - I reached out in July and didn't hear back."
 - HONOR THE SELECTED GOALS STRICTLY. The email's purpose is exactly those goals. Do not default to a warm-reconnect / "it's been too long" email unless "Warm reconnect" is selected.
 - Warm reconnect ≠ Catch-up. Catch-up is a current check-in with someone Jason spoke to more recently. Reconnect is for a long gap. Never use reconnect framing for catch-up, follow-up, thanks, congrats, cold, or pitch unless reconnect is also selected.
 - Cover the free-text points and concrete ask when provided. Prefer those over generic career bio.
@@ -171,7 +173,7 @@ Write the email now as JSON. Match the selected goals. Natural sentences only.`;
       const retry = await runDraft(
         `${prompt}
 
-Rewrite. The previous body copied SOURCE NOTES too closely (including leftover capitals like "because We"). Use the facts, write new sentences, JSON only.
+Rewrite. The previous body copied SOURCE NOTES too closely or left third-person form voice ("They bought…", "he did not respond", leftover capitals like "because We"). Write TO the recipient. Use the facts, write new sentences, JSON only.
 
 Previous body:
 ${parsed.body}`
@@ -181,12 +183,17 @@ ${parsed.body}`
     if (!parsed) {
       return { ok: true, draft: fallback, source: "fallback" };
     }
+    const polished = polishBuilderDraft({
+      subject: stripEmDashes(parsed.subject) || fallback.subject,
+      body: stripEmDashes(parsed.body),
+    });
+    // Still form-voice after retry → ship the local rewrite instead.
+    if (looksLikePastedNotes(polished.body, answers)) {
+      return { ok: true, draft: fallback, source: "fallback" };
+    }
     return {
       ok: true,
-      draft: polishBuilderDraft({
-        subject: stripEmDashes(parsed.subject) || fallback.subject,
-        body: stripEmDashes(parsed.body),
-      }),
+      draft: polished,
       source: "ai",
     };
   } catch (err) {

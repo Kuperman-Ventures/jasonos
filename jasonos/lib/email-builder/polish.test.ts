@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import { DEFAULT_ANSWERS } from "./model.ts";
 import {
   fixMidSentencePronounCaps,
+  looksLikeFormVoice,
   looksLikePastedNotes,
   polishBuilderDraft,
 } from "./polish.ts";
@@ -26,6 +27,26 @@ describe("fixMidSentencePronounCaps", () => {
   });
 });
 
+describe("looksLikeFormVoice", () => {
+  it("flags third-person acquisition + no-reply form voice", () => {
+    assert.equal(
+      looksLikeFormVoice(
+        "Wanted to check in from our Omnicom Group days. They bought Ground Truth - I reached out last in July but he did not respond."
+      ),
+      true
+    );
+  });
+
+  it("allows a rewritten catch-up line", () => {
+    assert.equal(
+      looksLikeFormVoice(
+        "Wanted to check in from our Omnicom Group days. Saw Ground Truth got acquired - I reached out in July and didn't hear back."
+      ),
+      false
+    );
+  });
+});
+
 describe("looksLikePastedNotes", () => {
   it("flags a long questionnaire note copied into the body", () => {
     const body = `Hi Russel,\n\nYou came to mind because ${note}.\n\n- Jason`;
@@ -34,6 +55,20 @@ describe("looksLikePastedNotes", () => {
         ...DEFAULT_ANSWERS,
         relationship: note,
       }),
+      true
+    );
+  });
+
+  it("flags Andrew-style form voice even when wording shifted slightly", () => {
+    assert.equal(
+      looksLikePastedNotes(
+        "Hi Andrew,\n\nWanted to check in. They bought Ground Truth - I reached out last in July but he did not respond.\n\n- Jason",
+        {
+          ...DEFAULT_ANSWERS,
+          detail:
+            "They bought Ground Truth - I reached out last in July but he did not respond",
+        }
+      ),
       true
     );
   });

@@ -22,6 +22,22 @@ function freeTextNotes(answers: BuilderAnswers): string[] {
 }
 
 /**
+ * True when the draft still talks ABOUT the recipient in form-note voice
+ * ("They bought…", "he did not respond") instead of writing TO them.
+ */
+export function looksLikeFormVoice(body: string): boolean {
+  return (
+    /\bThey bought\b/.test(body) ||
+    /\bHe bought\b/.test(body) ||
+    /\bShe bought\b/.test(body) ||
+    /\bThey have a new\b/.test(body) ||
+    /\b(?:he|she|they)\s+(?:did not|didn't)\s+respond\b/i.test(body) ||
+    /\bbut he\b/i.test(body) ||
+    /\bbut she\b/i.test(body)
+  );
+}
+
+/**
  * True when the draft copied a long questionnaire note almost word-for-word.
  * Short facts ("Chiat/Day", "OUTFRONT") are allowed to appear.
  */
@@ -29,6 +45,8 @@ export function looksLikePastedNotes(
   body: string,
   answers: BuilderAnswers
 ): boolean {
+  if (looksLikeFormVoice(body)) return true;
+
   const lines = body
     .split(/\n+/)
     .map((l) => l.trim())
