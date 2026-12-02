@@ -2,6 +2,8 @@
 
 // Load the same multi-source relationship history outreach drafting uses,
 // plus a cached relationship brief when one exists.
+// Brief is loaded with a fast direct read (no stats fan-out) so Custom Comms
+// does not time out and silently draft without the card brief.
 
 import { createServiceRoleClient } from "@/lib/supabase/server";
 import {
@@ -17,10 +19,11 @@ import {
   type HubSpotHistory,
   type SearchHistory,
 } from "@/lib/server-actions/draft-from-history";
-import { getRelationshipBrief } from "@/lib/server-actions/relationship-brief";
+import { getCachedRelationshipBrief } from "@/lib/server-actions/relationship-brief";
 import {
   formatRelationshipContextForPrompt,
   relationshipContextHasSignal,
+  relationshipContextSourceLabels,
   type RelationshipContextInput,
 } from "@/lib/email-builder/format-relationship-context";
 
@@ -95,7 +98,8 @@ function stubContext(contactId: string, recipient: {
 
 /**
  * Pull Gmail, HubSpot, Granola, Wispr, Fireflies, JasonOS touches, and the
- * cached relationship brief for Email Builder. Failures per-source are soft.
+ * cached relationship brief for Custom Comms (Builder + Templates).
+ * Failures per-source are soft; the brief is prioritized and given a longer budget.
  */
 export async function loadEmailBuilderRelationshipContext(input: {
   contactId: string;
@@ -109,7 +113,15 @@ export async function loadEmailBuilderRelationshipContext(input: {
   const baseCtx = await loadContactContext(input.contactId);
   const stubCtx = baseCtx ?? stubContext(input.contactId, input.recipient);
 
-  const [hubspot, gmail, granola, wispr, fireflies, touches, briefPack] =
+  // Brief first / in parallel with a longer timeout — this is what the contact
+  // card already shows and must reach the draft prompt.
+  const briefPromise = withTimeout(
+    getCachedRelationshipBrief(input.contactId),
+    10_000,
+    null
+  );
+
+  const [hubspot, gmail, granola, wispr, fireflies, touches, brief] =
     await Promise.allSettled([
       withTimeout(gatherHubSpotHistory(stubCtx), 5_000, {
         found: false,
@@ -126,22 +138,12 @@ export async function loadEmailBuilderRelationshipContext(input: {
       withTimeout(gatherFirefliesHistory(stubCtx), 5_000, {
         found: false,
       } as SearchHistory),
-      withTimeout(getRecentTouches(input.contactId), 3_000, [] as RelationshipContextInput["recentTouches"]),
       withTimeout(
-        getRelationshipBrief(input.contactId),
-        5_000,
-        {
-          brief: null,
-          stats: {
-            meetingsHeld: 0,
-            introsOffered: 0,
-            introsMade: 0,
-            daysSinceLastTouch: null,
-          },
-          hasMaterial: false,
-          promptVersion: 0,
-        }
+        getRecentTouches(input.contactId),
+        3_000,
+        [] as RelationshipContextInput["recentTouches"]
       ),
+      briefPromise,
     ]);
 
   const gmailResult = settledValue(gmail, { found: false } as GmailHistory);
@@ -152,17 +154,7 @@ export async function loadEmailBuilderRelationshipContext(input: {
     found: false,
   } as SearchHistory);
   const touchesResult = settledValue(touches, []);
-  const briefResult = settledValue(briefPack, {
-    brief: null,
-    stats: {
-      meetingsHeld: 0,
-      introsOffered: 0,
-      introsMade: 0,
-      daysSinceLastTouch: null,
-    },
-    hasMaterial: false,
-    promptVersion: 0,
-  });
+  const briefResult = settledValue(brief, null);
 
   const sources: DraftSource[] = [
     {
@@ -205,15 +197,13 @@ export async function loadEmailBuilderRelationshipContext(input: {
   const packed: RelationshipContextInput = {
     sources,
     recentTouches: touchesResult,
-    brief: briefResult.brief,
-    stats: briefResult.stats,
+    brief: briefResult,
+    stats: null,
   };
 
   return {
     promptBlock: formatRelationshipContextForPrompt(packed),
     hasSignal: relationshipContextHasSignal(packed),
-    sourceNames: sources
-      .filter((s) => s.found && s.summary?.trim())
-      .map((s) => s.source),
+    sourceNames: relationshipContextSourceLabels(packed),
   };
 }

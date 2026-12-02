@@ -62,13 +62,43 @@ describe("formatRelationshipContextForPrompt", () => {
     assert.match(text, /Ground Truth/);
     assert.match(text, /\[jasonos_touches\]/);
     assert.match(text, /\[relationship_brief\]/);
-    assert.match(text, /\[open_commitments\]/);
+    assert.match(text, /Open commitments:/);
+    assert.match(text, /Topics:/);
     assert.match(text, /40 days since last touch/);
     assert.equal(
       relationshipContextHasSignal({
         sources: [{ source: "gmail", found: true, summary: "hi" }],
         recentTouches: [],
         brief: null,
+        stats: null,
+      }),
+      true
+    );
+  });
+
+  it("signals when only brief topics exist (no summary)", () => {
+    assert.equal(
+      relationshipContextHasSignal({
+        sources: [],
+        recentTouches: [],
+        brief: {
+          contactId: "c1",
+          generatedAt: "2025-07-01T00:00:00Z",
+          promptVersion: 1,
+          sources: [],
+          summary: null,
+          helped: [],
+          topics: [
+            {
+              text: "Ground Truth",
+              source: { type: "email", id: "1", date: "2025-07-01" },
+            },
+          ],
+          commitments: [],
+          remember: [],
+          nextMove: null,
+          stale: false,
+        },
         stats: null,
       }),
       true
