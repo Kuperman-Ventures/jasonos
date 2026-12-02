@@ -23,7 +23,7 @@ function freeTextNotes(answers: BuilderAnswers): string[] {
 
 /**
  * True when the draft still talks ABOUT the recipient in form-note voice
- * ("They bought…", "he did not respond") instead of writing TO them.
+ * or dumps CRM briefing ("I reached out…", "didn't hear back") as copy.
  */
 export function looksLikeFormVoice(body: string): boolean {
   return (
@@ -32,6 +32,8 @@ export function looksLikeFormVoice(body: string): boolean {
     /\bShe bought\b/.test(body) ||
     /\bThey have a new\b/.test(body) ||
     /\b(?:he|she|they)\s+(?:did not|didn't)\s+respond\b/i.test(body) ||
+    /\bI reached out\b/i.test(body) ||
+    /\bdidn'?t hear back\b/i.test(body) ||
     /\bbut he\b/i.test(body) ||
     /\bbut she\b/i.test(body)
   );

@@ -73,78 +73,54 @@ export function relationshipClause(raw: string): string {
 }
 
 /**
- * Form notes talk about the recipient in third person ("They bought X",
- * "he did not respond"). Outbound email must talk TO them.
+ * Strip CRM / ops briefing that must never appear in the outbound email
+ * (prior sends, non-response, "follow up with him", etc.).
  */
-export function rewriteFormNotesToRecipientVoice(raw: string): string {
+export function stripInternalCrmNotes(raw: string): string {
   let s = note(raw);
   if (!s) return "";
 
-  // Prior outreach that got no reply — never leave "he/she did not respond".
   s = s.replace(
-    /\bI reached out (?:last )?in (\w+)(?:\s+\d{4})?\s*[,;:-]?\s*(?:but|and)\s+(?:he|she|they)\s+(?:did not|didn't)\s+respond\b/gi,
-    "I reached out in $1 and didn't hear back"
-  );
-  s = s.replace(
-    /\b(?:but|and)\s+(?:he|she|they)\s+(?:did not|didn't)\s+respond\b/gi,
-    "and didn't hear back"
+    /\bI reached out\b[\s\S]*?(?=$|[.!?])/gi,
+    ""
   );
   s = s.replace(
     /\b(?:he|she|they)\s+(?:did not|didn't)\s+respond\b/gi,
-    "didn't hear back"
+    ""
   );
-
-  // Acquisition / deal notes.
-  const bought = s.match(
-    /\b(?:they|he|she|you)\s+bought\s+(.+?)(?:\s*[-–—,:;]|\s+I\s+|\.|$)/i
+  s = s.replace(
+    /\b(?:no|never)\s+respond(?:ed|se)?\b/gi,
+    ""
   );
-  if (bought) {
-    const target = note(bought[1] ?? "").replace(/[.!?]+$/g, "");
-    const rest = note(
-      s
-        .slice((bought.index ?? 0) + bought[0].length)
-        .replace(/^[\s\-–—,:;]+/, "")
-    );
-    const lead =
-      target.length > 0
-        ? `Saw ${target} got acquired`
-        : "Saw the acquisition";
-    s = rest ? `${lead} - ${rest}` : lead;
-  } else {
-    s = s
-      .replace(/\bThey bought\b/gi, "You bought")
-      .replace(/\bHe bought\b/gi, "You bought")
-      .replace(/\bShe bought\b/gi, "You bought");
-  }
-
+  s = s.replace(
+    /\bdidn'?t hear back\b/gi,
+    ""
+  );
+  s = s.replace(
+    /\b(?:follow(?:ing)?\s+up|ping(?:ed)?|nudge)\b[\s\S]*?(?=$|[.!?])/gi,
+    ""
+  );
+  // Drop dangling connectors left by removals.
   s = s
-    .replace(/\bThey have\b/gi, "You have")
-    .replace(/\bThey've\b/gi, "You've")
-    .replace(/\bThey're\b/gi, "You're")
-    .replace(/\bTheir\b/gi, "Your")
-    .replace(/\bHe has\b/gi, "You have")
-    .replace(/\bShe has\b/gi, "You have")
-    .replace(/\bHe is\b/gi, "You are")
-    .replace(/\bShe is\b/gi, "You are")
-    .replace(/\bHe's\b/gi, "You're")
-    .replace(/\bShe's\b/gi, "You're");
-
-  // Leftover sentence-subject "They/He/She" about the recipient.
-  s = s.replace(/(^|[.!?]\s+)(They|He|She)\b/g, (_all, lead: string) => {
-    return `${lead}You`;
-  });
-
-  return note(s);
+    .replace(/\s*[-–—,:;]+\s*$/g, "")
+    .replace(/^\s*[-–—,:;]+\s*/g, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  return s;
 }
 
 /**
- * Rewrite a "what to talk about" note into Jason's voice.
- * "They have a new job" → "Saw you landed in a new role..."
+ * Pull a short sendable hook from form notes. Notes are briefing, not copy.
+ * "They bought Ground Truth - I reached out last in July but he did not respond"
+ * → "Congrats on Ground Truth."
  */
-export function detailSentence(raw: string, goal: string | null): string {
-  const t = note(raw);
-  if (!t) return "";
-  const lower = t.toLowerCase();
+export function detailHookFromNotes(
+  raw: string,
+  goal: string | null
+): string {
+  const cleaned = stripInternalCrmNotes(raw);
+  if (!cleaned) return "";
+  const lower = cleaned.toLowerCase();
 
   if (
     /\b(?:they|he|she|you)\s+(?:have|has|got|landed|took|started)\s+(?:a\s+)?new\s+(?:job|role|gig|position)\b/.test(
@@ -159,24 +135,67 @@ export function detailSentence(raw: string, goal: string | null): string {
     return "Curious how the new role is treating you.";
   }
 
-  if (/^(congrats|congratulations)\b/i.test(t)) {
-    return endsWithSentencePunct(t) ? t : `${t}.`;
+  const bought = cleaned.match(
+    /\b(?:they|he|she|you)\s+bought\s+(.+?)(?:\s*[-–—,:;]|\s+I\s+|\.|$)/i
+  );
+  if (bought) {
+    const target = note(bought[1] ?? "").replace(/[.!?]+$/g, "");
+    if (!target) return "Saw the acquisition news.";
+    if (goal === "congrats") return `Congrats on ${target}.`;
+    return `Congrats on ${target}.`;
   }
 
-  let rewritten = rewriteFormNotesToRecipientVoice(t);
-
-  if (goal === "thanks" && !/^thank/i.test(rewritten)) {
-    rewritten = `Thank you for ${asClause(rewritten).replace(/^(for\s+)/i, "")}`;
-  } else if (goal === "congrats" && !/^congrat/i.test(rewritten)) {
-    rewritten = `Congrats on ${asClause(rewritten).replace(/^(on\s+)/i, "")}`;
-  } else if (goal === "followup" && !/follow/i.test(rewritten)) {
-    rewritten = `Following up on ${asClause(rewritten).replace(/^(on\s+)/i, "")}`;
-  } else if (goal === "pitch" && !/^(i |here's |want)/i.test(rewritten)) {
-    rewritten = `I have an idea that may be useful: ${asClause(rewritten)}`;
+  if (/acquired|acquisition\b/i.test(cleaned)) {
+    return goal === "congrats"
+      ? "Congrats on the acquisition."
+      : "Saw the acquisition news.";
   }
 
-  if (!endsWithSentencePunct(rewritten)) rewritten = `${rewritten}.`;
-  return rewritten.charAt(0).toUpperCase() + rewritten.slice(1);
+  if (/^(congrats|congratulations)\b/i.test(cleaned)) {
+    return endsWithSentencePunct(cleaned) ? cleaned : `${cleaned}.`;
+  }
+
+  // Short remaining note → light second-person polish, still a hook not a dump.
+  let hook = cleaned
+    .replace(/\bThey have\b/gi, "You have")
+    .replace(/\bThey've\b/gi, "You've")
+    .replace(/\bThey're\b/gi, "You're")
+    .replace(/\bTheir\b/gi, "Your")
+    .replace(/\bHe has\b/gi, "You have")
+    .replace(/\bShe has\b/gi, "You have")
+    .replace(/(^|[.!?]\s+)(They|He|She)\b/g, (_all, lead: string) => {
+      return `${lead}You`;
+    });
+
+  // If what's left is still a long form paragraph, don't paste it.
+  if (hook.split(/\s+/).length > 18) {
+    return "";
+  }
+
+  if (goal === "thanks" && !/^thank/i.test(hook)) {
+    hook = `Thank you for ${asClause(hook).replace(/^(for\s+)/i, "")}`;
+  } else if (goal === "congrats" && !/^congrat/i.test(hook)) {
+    hook = `Congrats on ${asClause(hook).replace(/^(on\s+)/i, "")}`;
+  } else if (goal === "followup" && !/follow/i.test(hook)) {
+    hook = `Following up on ${asClause(hook).replace(/^(on\s+)/i, "")}`;
+  } else if (goal === "pitch" && !/^(i |here's |want)/i.test(hook)) {
+    hook = `I have an idea that may be useful: ${asClause(hook)}`;
+  }
+
+  if (!endsWithSentencePunct(hook)) hook = `${hook}.`;
+  return hook.charAt(0).toUpperCase() + hook.slice(1);
+}
+
+/** @deprecated Prefer detailHookFromNotes — notes are briefing, not email copy. */
+export function rewriteFormNotesToRecipientVoice(raw: string): string {
+  return stripInternalCrmNotes(raw);
+}
+
+/**
+ * Turn topic notes into one short outbound hook (or empty if only CRM meta).
+ */
+export function detailSentence(raw: string, goal: string | null): string {
+  return detailHookFromNotes(raw, goal);
 }
 
 function fallbackAsk(a: BuilderAnswers): string {

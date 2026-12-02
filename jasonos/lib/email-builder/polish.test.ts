@@ -37,10 +37,19 @@ describe("looksLikeFormVoice", () => {
     );
   });
 
-  it("allows a rewritten catch-up line", () => {
+  it("flags CRM briefing dumped into the body", () => {
     assert.equal(
       looksLikeFormVoice(
         "Wanted to check in from our Omnicom Group days. Saw Ground Truth got acquired - I reached out in July and didn't hear back."
+      ),
+      true
+    );
+  });
+
+  it("allows a short hook without CRM meta", () => {
+    assert.equal(
+      looksLikeFormVoice(
+        "Wanted to check in from our Omnicom days. Congrats on Ground Truth - would be good to catch up when you have a window."
       ),
       false
     );

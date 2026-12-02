@@ -169,7 +169,7 @@ export function EmailBuilderClient() {
         toast.warning(res.error);
       } else if (res.source === "fallback") {
         toast.info(
-          "Drafting model unavailable - used a local starter (your notes were rewritten into sentences, not pasted)."
+          "Drafting model unavailable - used a local starter from your notes as context (not pasted as copy)."
         );
       } else {
         toast.success("Draft ready. Edit and send from Mail.");

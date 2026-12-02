@@ -83,7 +83,7 @@ export const GOAL_GUIDANCE: Record<string, string> = {
   reconnect:
     "WARM RECONNECT after a long gap. Briefly acknowledge time passed. Do not invent shared history. Purpose is reopening the relationship; only add a hard ask if another selected goal needs one. Avoid fake familiarity.",
   catchup:
-    "CATCH-UP / CHECK-IN with someone you are already in touch with (weeks/months, not a long-lost reconnect). Do NOT use reconnect language: no 'it's been too long', 'long overdue', 'voice from the past', or career-reintro bio dumps. Write a straightforward current note about the topics Jason listed.",
+    "CATCH-UP / CHECK-IN with someone you are already in touch with (weeks/months, not a long-lost reconnect). Do NOT use reconnect language: no 'it's been too long', 'long overdue', 'voice from the past', or career-reintro bio dumps. Form notes are BRIEFING only: use them to choose a natural hook (shared era, a win to acknowledge). Do not paste the notes, and never put CRM meta in the email (prior outreach, no reply, 'I reached out in July').",
   cold:
     "COLD FIRST TOUCH. You have not met. Do not fake a relationship. Lead with why Jason is writing. Brief who-Jason-is only if needed. No reconnect framing.",
   followup:
