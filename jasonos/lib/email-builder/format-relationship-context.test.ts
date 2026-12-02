@@ -165,6 +165,7 @@ describe("draftStanceFromRelationshipContext", () => {
     });
     assert.equal(stance.stance, "follow_up");
     assert.match(stance.instructions, /NEVER reintroduce/i);
-    assert.match(stance.instructions, /career bio/i);
+    assert.match(stance.instructions, /my background spans/i);
+    assert.match(stance.instructions, /Wanted to bump my earlier note/i);
   });
 });

@@ -42,20 +42,40 @@ export function looksLikeFormVoice(body: string): boolean {
 }
 
 /**
- * True when the draft reintroduces Jason or dumps a career bio as if this
- * were a cold first touch — wrong when JasonOS already has history.
+ * True when the draft reintroduces Jason, frames a cold reconnect, or dumps
+ * a career bio — wrong when JasonOS already has history (follow-up stance).
  */
 export function looksLikeUnwantedReintro(body: string): boolean {
   const hasNameReintro =
     /\bJason Kuperman\b/.test(body) ||
     /\bI'?m Jason\b/i.test(body) ||
     /\bthis is Jason\b/i.test(body);
-  const hasCrossedPathsReintro =
-    /\bcrossed paths\b/i.test(body) && /\bJason\b/.test(body);
-  const hasBioDump =
+  const hasReconnectFrame =
+    /\bcrossed paths\b/i.test(body) ||
+    /\bwanted to reconnect\b/i.test(body) ||
+    /\breconnect now that\b/i.test(body) ||
+    /\bit'?s been (a while|too long|ages)\b/i.test(body) ||
+    /\breach out directly\b/i.test(body);
+  const hasHardBioDump =
     /\b(six|6|eight|8)\s+years\b/i.test(body) &&
     /\b(Omnicom|OUTFRONT|APAC)\b/i.test(body);
-  return hasNameReintro || hasCrossedPathsReintro || hasBioDump;
+  const hasSoftBioDump =
+    /\bmy background spans\b/i.test(body) ||
+    /\bmy background (is|includes|covers)\b/i.test(body) ||
+    (/\ba few years\b/i.test(body) &&
+      /\b(location[- ]intelligence|programmatic|OOH|audience targeting)\b/i.test(
+        body
+      )) ||
+    (/\b(programmatic OOH|audience targeting|AI-augmented GTM|location[- ]intelligence)\b/i.test(
+      body
+    ) &&
+      /\b(background|spans|specifically|years)\b/i.test(body)) ||
+    (/\bOmnicom\b/i.test(body) &&
+      /\bOUTFRONT\b/i.test(body) &&
+      /\b(years|running|leading|spent)\b/i.test(body));
+  return (
+    hasNameReintro || hasReconnectFrame || hasHardBioDump || hasSoftBioDump
+  );
 }
 
 /**
