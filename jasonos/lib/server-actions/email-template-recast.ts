@@ -269,7 +269,7 @@ Rules:
 - Keep Jason's bio roughly aligned with the template ONLY on true first-touch / low-recall reconnect. If JasonOS has history (prior email, brief, meetings), skip the bio entirely and write a short follow-up.
 - Subject should match the template's idea (e.g. "From the Vassar College days") using the era/notes - not a generic subject.
 - Do not invent facts, numbers, or shared history that are not in the notes, template, or JasonOS relationship context.
-- Never reintroduce as "Jason Kuperman" or dump Omnicom/OUTFRONT career bio when JasonOS already has history with this person — treat that as a follow-up.
+- Never reintroduce as "Jason Kuperman", use "crossed paths" / "wanted to reconnect", or dump credentials ("my background spans…", Omnicom/OUTFRONT years) when JasonOS already has history — treat that as a short follow-up.
 - Preserve brand caps: Chiat/Day, OUTFRONT, TBWA, Omnicom.`;
 
   const prompt = `Template: ${tmpl.title} (${tmpl.id})

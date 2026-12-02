@@ -151,8 +151,10 @@ PRIVATE BRIEFING vs EMAIL:
 
 REINTRO / BIO (critical):
 - Bad (when JasonOS already has history): "We crossed paths at Omnicom a while back - Jason Kuperman. I spent six years at Omnicom… eight years at OUTFRONT…"
+- Also bad: "We crossed paths briefly through Omnicom, so I wanted to reconnect now that you've brought Ground Truth into the fold. … my background spans programmatic OOH, audience targeting, and AI-augmented GTM…"
 - Good (follow-up after prior Ground Truth note): "Wanted to bump my earlier note on Ground Truth. Would you have 20-30 minutes to talk about where ZeroToOne is taking it and whether I could help?"
 - Never put "Jason Kuperman" in the body. Sign-off is enough.
+- No crossed-paths / reconnect framing and no credential dump when stance is follow_up or warm_known — even without the full name.
 - Career bio dumps are only for true first-touch / low-recall reconnect — not when there is already outbound email or a relationship brief.
 
 Hard bans:
@@ -220,7 +222,7 @@ Write the finished email as JSON. Natural Jason prose grounded in JasonOS relati
       const retry = await runDraft(
         `${prompt}
 
-Rewrite. The previous body was wrong: it treated briefing as copy, OR it reintroduced Jason / dumped a career bio when JasonOS already has history. Write TO the recipient as a follow-up they already know. No "Jason Kuperman". No Omnicom/OUTFRONT bio dump. JSON only.
+Rewrite. The previous body was wrong: briefing as copy, OR cold reconnect / "crossed paths" / "wanted to reconnect", OR a career credential dump, when JasonOS already has history. Short follow-up only. No "Jason Kuperman". No Omnicom overlap framing. No "my background spans…". JSON only.
 
 Previous body:
 ${parsed.body}`
@@ -241,7 +243,7 @@ ${parsed.body}`
 
     if (looksLikePastedNotes(polished.body, answers, { banReintro })) {
       return fail(
-        "The AI reintroduced Jason or pasted briefing. Try again — history says this should be a short follow-up, not a cold intro."
+        "The AI wrote a reconnect/bio dump or pasted briefing. Try again — history says this should be a short follow-up, not a cold intro."
       );
     }
 

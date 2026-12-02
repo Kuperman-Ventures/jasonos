@@ -212,12 +212,14 @@ export function draftStanceFromRelationshipContext(
     return {
       stance,
       instructions: `RELATIONSHIP STANCE: ${stance.toUpperCase()}
-- Jason already has history with this person in JasonOS. This is NOT a cold first touch.
-- NEVER reintroduce: no "Jason Kuperman", no "I'm Jason", no "we crossed paths… Jason Kuperman".
-- NEVER dump a career bio (Omnicom years, OUTFRONT years, APAC markets, etc.) unless Warm reconnect is selected AND recall is clearly low.
+- Jason already has history with this person in JasonOS. This is NOT a cold first touch and NOT a warm reconnect.
+- NEVER reintroduce: no "Jason Kuperman", no "I'm Jason", no "we crossed paths…", no "wanted to reconnect now that…".
+- NEVER dump credentials / bio: no "my background spans…", no programmatic OOH / audience targeting / location-intelligence résumé lines, no Omnicom/OUTFRONT year counts.
+- Bad follow-up (do not write this): "We crossed paths briefly through Omnicom, so I wanted to reconnect now that you've brought Ground Truth into the fold. … my background spans programmatic OOH…"
+- Good follow-up: "Wanted to bump my earlier note on Ground Truth. Would you have 20-30 minutes to talk about where ZeroToOne is taking it and whether I could help?"
 - ${
         stance === "follow_up"
-          ? "Write a short follow-up / nudge that continues the existing thread of interest (e.g. Ground Truth). Assume they already know who Jason is."
+          ? "Write a short 2–4 sentence nudge that continues the existing thread of interest (e.g. Ground Truth). Assume they already know who Jason is. Lead with the topic / ask — not Omnicom overlap."
           : "Write as someone they already know. Lead with the live topic or ask, not a reintro."
       }
 - Keep it short. Pick up the live topic from the relationship brief / history.`,

@@ -137,6 +137,17 @@ Would you have 20-30 minutes in the next couple of weeks?
     );
   });
 
+  it("flags soft reconnect + credential dump without full name", () => {
+    const body = `Hi Andrew,
+
+We crossed paths briefly through Omnicom, so I wanted to reconnect now that you've brought Ground Truth into the fold. That acquisition signals a clear direction, and it's one I've been close to - my background spans programmatic OOH, audience targeting, and AI-augmented GTM work, with a few years specifically in the location-intelligence space.
+
+I'd welcome 20-30 minutes to hear where you're taking the combined business.
+
+- Jason`;
+    assert.equal(looksLikeUnwantedReintro(body), true);
+  });
+
   it("allows a short follow-up without reintro", () => {
     const body = `Hi Andrew,
 
