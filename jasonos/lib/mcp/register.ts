@@ -735,7 +735,8 @@ export function registerJasonosTools(server: McpServer) {
     "get_job_alerts",
     {
       title: "Job alerts",
-      description: "Harvested job listings, keyword capsules, and last scan time.",
+      description:
+        "Harvested job listings (with location and triage status), keyword capsules, and last scan time. Passed listings are excluded.",
       inputSchema: z.object({
         limit: z.number().int().min(1).max(60).optional(),
       }),

@@ -11,13 +11,25 @@ import {
   normalizeOpportunityFields,
 } from "@/lib/data/parse-job-opportunity";
 import { dedupeOpportunities } from "@/lib/data/job-opportunity-dedup";
+import { matchKeywords } from "@/lib/data/job-alert-match";
+import {
+  getPeopleAtCompanies,
+  normalizeCompanyName,
+} from "@/lib/data/job-alert-people";
 import { isGmailConnected } from "@/lib/integrations/gmail";
-import type { JobOpportunity } from "@/lib/data/job-alerts-types";
+import { etToday } from "@/lib/dates";
+import type {
+  JobAlertsView,
+  JobOpportunity,
+  JobOpportunityStatus,
+} from "@/lib/data/job-alerts-types";
 
-export type { JobOpportunity } from "@/lib/data/job-alerts-types";
+export type { JobOpportunity, JobAlertsView } from "@/lib/data/job-alerts-types";
 
 export interface JobAlertsData {
   opportunities: JobOpportunity[];
+  counts: Record<JobAlertsView, number>;
+  view: JobAlertsView;
   keywords: { id: string; keyword: string }[];
   lastScanDate: string | null;
   scannedBriefs: number;
@@ -29,69 +41,10 @@ export interface JobAlertsData {
   lastResult: JobAlertHarvestResult | null;
 }
 
-const STOPWORDS = new Set([
-  "the",
-  "a",
-  "an",
-  "of",
-  "and",
-  "or",
-  "for",
-  "to",
-  "in",
-  "at",
-  "on",
-  "with",
-  "role",
-  "position",
-  "job",
-  "jobs",
-  "opportunity",
-  "senior",
-  "sr",
-  "junior",
-  "jr",
-  "lead",
-  "staff",
-  "principal",
-]);
-
 function hasConfig(): boolean {
   return Boolean(
     process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY
   );
-}
-
-function normKey(s: string): string {
-  return s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-}
-
-function titleTokens(title: string): string[] {
-  return normKey(title)
-    .split(" ")
-    .filter((w) => w.length > 2 && !STOPWORDS.has(w));
-}
-
-function matchKeywords(line: string, keywords: string[]): string[] {
-  const hay = normKey(line);
-  if (!hay) return [];
-  const hits: string[] = [];
-  for (const kw of keywords) {
-    const key = normKey(kw);
-    if (!key) continue;
-    if (hay.includes(key)) {
-      hits.push(kw);
-      continue;
-    }
-    const tokens = titleTokens(kw);
-    if (tokens.length >= 2) {
-      const present = tokens.filter((tok) =>
-        new RegExp(`\\b${tok}\\b`).test(hay)
-      );
-      if (present.length >= Math.min(2, tokens.length)) hits.push(kw);
-    }
-  }
-  return hits;
 }
 
 function dayFromIso(iso: string): string {
@@ -100,11 +53,20 @@ function dayFromIso(iso: string): string {
   return new Date(t).toISOString().slice(0, 10);
 }
 
+function emptyCounts(): Record<JobAlertsView, number> {
+  return { new: 0, all: 0, pursuing: 0, snoozed: 0, passed: 0 };
+}
+
 type OpportunityRow = {
   id: string;
   title: string;
   company: string | null;
+  location: string | null;
   compensation: string | null;
+  parser: string | null;
+  status: string | null;
+  snoozed_until: string | null;
+  todo_id: string | null;
   job_url: string | null;
   gmail_url: string | null;
   gmail_thread_id: string | null;
@@ -113,9 +75,42 @@ type OpportunityRow = {
   first_seen_at: string;
 };
 
-export async function getJobAlerts(): Promise<JobAlertsData> {
+type MappedOpp = JobOpportunity & { storedStatus: JobOpportunityStatus };
+
+function asStatus(raw: string | null | undefined): JobOpportunityStatus {
+  if (raw === "pursuing" || raw === "snoozed" || raw === "passed") return raw;
+  return "new";
+}
+
+function effectiveStatus(
+  status: JobOpportunityStatus,
+  snoozedUntil: string | null,
+  today: string
+): JobOpportunityStatus {
+  if (status === "snoozed" && snoozedUntil && snoozedUntil <= today) return "new";
+  return status;
+}
+
+function parseView(raw: string | null | undefined): JobAlertsView {
+  if (
+    raw === "all" ||
+    raw === "pursuing" ||
+    raw === "snoozed" ||
+    raw === "passed"
+  ) {
+    return raw;
+  }
+  return "new";
+}
+
+export async function getJobAlerts(
+  viewInput: string | null | undefined = "new"
+): Promise<JobAlertsData> {
+  const view = parseView(viewInput);
   const empty: JobAlertsData = {
     opportunities: [],
+    counts: emptyCounts(),
+    view,
     keywords: [],
     lastScanDate: null,
     scannedBriefs: 0,
@@ -134,14 +129,19 @@ export async function getJobAlerts(): Promise<JobAlertsData> {
     isGmailConnected(),
   ]);
   const keywordStrings = keywords.map((k) => k.keyword);
+  const today = etToday();
+  const cutoff = new Date();
+  cutoff.setUTCDate(cutoff.getUTCDate() - 30);
+  const cutoffIso = cutoff.toISOString();
 
   const sb = createServiceRoleClient();
   const { data, error } = await sb
     .from("job_opportunities")
     .select(
-      "id,title,company,compensation,job_url,gmail_url,gmail_thread_id,account_email,received_at,first_seen_at"
+      "id,title,company,location,compensation,parser,status,snoozed_until,todo_id,job_url,gmail_url,gmail_thread_id,account_email,received_at,first_seen_at"
     )
     .is("deleted_at", null)
+    .or(`received_at.gte.${cutoffIso},status.neq.new`)
     .order("received_at", { ascending: false })
     .limit(2000);
 
@@ -159,43 +159,76 @@ export async function getJobAlerts(): Promise<JobAlertsData> {
     };
   }
 
-  const opportunities = dedupeOpportunities(
-    ((data ?? []) as OpportunityRow[])
-      .map((row) => {
-        const links = resolveOpportunityLinks(
-          row.job_url,
-          row.gmail_url,
-          row.gmail_thread_id,
-          row.account_email
-        );
+  const mapped: MappedOpp[] = ((data ?? []) as OpportunityRow[])
+    .map((row) => {
+      const links = resolveOpportunityLinks(
+        row.job_url,
+        row.gmail_url,
+        row.gmail_thread_id,
+        row.account_email
+      );
+      const storedStatus = asStatus(row.status);
+      const snoozedUntil = row.snoozed_until ?? null;
+      const status = effectiveStatus(storedStatus, snoozedUntil, today);
+
+      let title = row.title;
+      let company = row.company;
+      let compensation = row.compensation;
+      if (!row.parser) {
         const normalized = normalizeOpportunityFields(
           row.title,
           row.company,
           row.compensation
         );
-        const title = normalized.title;
-        const company = normalized.company;
-        const compensation = normalized.compensation;
-        const hay = [title, company, compensation].filter(Boolean).join(" ");
-        return {
-          id: row.id,
-          briefDate: dayFromIso(row.received_at || row.first_seen_at),
-          title,
-          company,
-          compensation,
-          url: links.url,
-          jobUrl: links.jobUrl,
-          gmailUrl: links.gmailUrl,
-          matchedKeywords: matchKeywords(hay, keywordStrings),
-        };
-      })
-      .filter((row) => {
-        if (row.jobUrl) return true;
-        return !isDigestOnlyTitle(row.title);
-      })
-  );
+        title = normalized.title;
+        company = normalized.company;
+        compensation = normalized.compensation;
+      }
 
-  opportunities.sort((a, b) => {
+      return {
+        id: row.id,
+        briefDate: dayFromIso(row.received_at || row.first_seen_at),
+        title,
+        company,
+        location: row.location ?? null,
+        compensation,
+        status,
+        storedStatus,
+        snoozedUntil,
+        url: links.url,
+        jobUrl: links.jobUrl,
+        gmailUrl: links.gmailUrl,
+        matchedKeywords: matchKeywords(title, keywordStrings),
+        people: [],
+      };
+    })
+    .filter((row) => {
+      if (row.jobUrl) return true;
+      return !isDigestOnlyTitle(row.title);
+    });
+
+  const byId = new Map(mapped.map((row) => [row.id, row]));
+  const forDedupe: JobOpportunity[] = mapped.map((row) => {
+    const copy: JobOpportunity = {
+      id: row.id,
+      briefDate: row.briefDate,
+      title: row.title,
+      company: row.company,
+      location: row.location,
+      compensation: row.compensation,
+      status: row.status,
+      snoozedUntil: row.snoozedUntil,
+      url: row.url,
+      jobUrl: row.jobUrl,
+      gmailUrl: row.gmailUrl,
+      matchedKeywords: row.matchedKeywords,
+      people: row.people,
+    };
+    return copy;
+  });
+  const deduped = dedupeOpportunities(forDedupe);
+
+  deduped.sort((a, b) => {
     if (a.briefDate !== b.briefDate) return a.briefDate < b.briefDate ? 1 : -1;
     const aRich = (a.compensation ? 0 : 1) + (a.company ? 0 : 1);
     const bRich = (b.compensation ? 0 : 1) + (b.company ? 0 : 1);
@@ -203,8 +236,69 @@ export async function getJobAlerts(): Promise<JobAlertsData> {
     return a.title.localeCompare(b.title);
   });
 
+  const keywordsEmpty = keywordStrings.length === 0;
+  const buckets: Record<JobAlertsView, JobOpportunity[]> = {
+    new: [],
+    all: [],
+    pursuing: [],
+    snoozed: [],
+    passed: [],
+  };
+
+  for (const row of deduped) {
+    const original = byId.get(row.id);
+    const storedStatus = original?.storedStatus ?? row.status;
+    const snoozedUntil = row.snoozedUntil;
+
+    if (row.status === "new") {
+      buckets.all.push(row);
+      if (keywordsEmpty || row.matchedKeywords.length > 0) {
+        buckets.new.push(row);
+      }
+    }
+    if (row.status === "pursuing") buckets.pursuing.push(row);
+    if (row.status === "passed") buckets.passed.push(row);
+    if (storedStatus === "snoozed" && snoozedUntil && snoozedUntil > today) {
+      buckets.snoozed.push({ ...row, status: "snoozed" });
+    }
+  }
+
+  let opportunities = buckets[view];
+
+  if (view === "pursuing") {
+    const companies = [
+      ...new Set(
+        opportunities
+          .map((o) => o.company?.trim())
+          .filter((c): c is string => Boolean(c))
+      ),
+    ];
+    const peopleByNorm = await getPeopleAtCompanies(companies);
+    opportunities = opportunities.map((row) => {
+      if (!row.company) return row;
+      const people = peopleByNorm.get(normalizeCompanyName(row.company)) ?? [];
+      return {
+        ...row,
+        people: people.map((p) => ({
+          id: p.id,
+          name: p.name,
+          title: p.title,
+          linkedinUrl: p.linkedinUrl,
+        })),
+      };
+    });
+  }
+
   return {
     opportunities,
+    counts: {
+      new: buckets.new.length,
+      all: buckets.all.length,
+      pursuing: buckets.pursuing.length,
+      snoozed: buckets.snoozed.length,
+      passed: buckets.passed.length,
+    },
+    view,
     keywords,
     lastScanDate: harvest.lastRunAt,
     scannedBriefs: harvest.lastResult?.scanned ?? 0,

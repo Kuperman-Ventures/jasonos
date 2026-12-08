@@ -129,7 +129,8 @@ export function KeywordCapsules({
         <div className="space-y-3 border-t px-4 py-3">
           <div className="flex flex-wrap items-center gap-2">
             <p className="text-[11px] text-muted-foreground">
-              Keywords surface matching opportunities to the top of the list.
+              The New tab shows only listings whose title matches one of these
+              roles.
             </p>
             <button
               type="button"

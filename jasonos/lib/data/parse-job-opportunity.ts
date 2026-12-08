@@ -61,7 +61,7 @@ const GARBAGE_TITLE_RE =
 const WEAK_TITLE_RE =
   /^(view|apply|see (all )?jobs?|read more|click here|linkedin|indeed|ladders|job alert|open|vice president of marketing)$/i;
 
-function peelHiringPhrase(text: string): { text: string; company: string | null } {
+export function peelHiringPhrase(text: string): { text: string; company: string | null } {
   const m = text.match(/^(.+?)\s+is hiring (?:a|an)\s+(.+)$/i);
   if (m && m[1].length >= 2 && m[1].length <= 60) {
     return { text: m[2].trim(), company: m[1].trim() };
@@ -217,7 +217,7 @@ export function parseOpportunityLine(raw: string): ParsedOpportunity {
   text = text.replace(/[.\s]+$/, "");
 
   const hiring = peelHiringPhrase(raw.replace(/\*\*/g, "").trim());
-  let peeledCompany = hiring.company;
+  const peeledCompany = hiring.company;
 
   const fromEnd = extractSalary(text);
   text = fromEnd.rest;

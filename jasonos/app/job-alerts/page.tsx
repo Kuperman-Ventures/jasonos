@@ -1,5 +1,10 @@
+import Link from "next/link";
 import { AlertTriangle, Briefcase, CheckCircle2 } from "lucide-react";
-import { getJobAlerts, type JobAlertsData } from "@/lib/data/job-alerts";
+import {
+  getJobAlerts,
+  type JobAlertsData,
+  type JobAlertsView,
+} from "@/lib/data/job-alerts";
 import { KeywordCapsules } from "@/components/jasonos/job-alerts/keyword-capsules";
 import { OpportunityList } from "@/components/jasonos/job-alerts/opportunity-list";
 import { ScanNowButton } from "@/components/jasonos/job-alerts/scan-now-button";
@@ -7,6 +12,14 @@ import { ScanNowButton } from "@/components/jasonos/job-alerts/scan-now-button";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 export const metadata = { title: "Job Alerts · JasonOS" };
+
+const VIEWS: { id: JobAlertsView; label: string }[] = [
+  { id: "new", label: "New" },
+  { id: "all", label: "All" },
+  { id: "pursuing", label: "Pursuing" },
+  { id: "snoozed", label: "Snoozed" },
+  { id: "passed", label: "Passed" },
+];
 
 function formatDate(ymd: string): string {
   const d = new Date(/T/.test(ymd) ? ymd : `${ymd}T12:00:00Z`);
@@ -38,7 +51,7 @@ function LastSyncStatus({ data }: { data: JobAlertsData }) {
   const listed = result?.listed ?? 0;
   const scanned = result?.scanned ?? data.scannedBriefs;
   const inserted = result?.inserted ?? 0;
-  const lookback = result?.lookbackDays ?? 14;
+  const lookback = result?.lookbackDays ?? 30;
   const folder = data.folderName ?? result?.labelName ?? "Job Alerts";
   const mailbox = data.accountEmail ?? result?.accountEmail;
   const mailboxes = result?.mailboxes?.length ? result.mailboxes : null;
@@ -90,8 +103,24 @@ function LastSyncStatus({ data }: { data: JobAlertsData }) {
   );
 }
 
-export default async function JobAlertsPage() {
-  const data = await getJobAlerts();
+function emptyMessage(data: JobAlertsData): string {
+  if (data.view === "new") {
+    return "No matching listings in the last 30 days. Check All, or edit the roles you are tracking.";
+  }
+  if (data.lastResult?.ok) {
+    return "Nothing in this tab right now.";
+  }
+  return "No listings harvested yet. Sync now to read the Gmail folder.";
+}
+
+export default async function JobAlertsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ view?: string | string[] }>;
+}) {
+  const params = await searchParams;
+  const viewRaw = Array.isArray(params.view) ? params.view[0] : params.view;
+  const data = await getJobAlerts(viewRaw);
   const withCompCount = data.opportunities.filter((o) => o.compensation).length;
   const listingCount = data.opportunities.filter((o) => o.jobUrl).length;
   const linkCount = data.opportunities.filter((o) => o.url).length;
@@ -148,23 +177,47 @@ export default async function JobAlertsPage() {
                   : ""}
               </span>
             </div>
+
+            <div className="flex flex-wrap gap-1 border-b px-3 py-2">
+              {VIEWS.map((tab) => {
+                const active = data.view === tab.id;
+                const href =
+                  tab.id === "new" ? "/job-alerts" : `/job-alerts?view=${tab.id}`;
+                return (
+                  <Link
+                    key={tab.id}
+                    href={href}
+                    className={
+                      active
+                        ? "rounded-md bg-muted px-2.5 py-1 text-[11px] font-semibold text-foreground"
+                        : "rounded-md px-2.5 py-1 text-[11px] font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                    }
+                  >
+                    {tab.label}
+                    <span className="ml-1 tabular-nums text-muted-foreground">
+                      {data.counts[tab.id]}
+                    </span>
+                  </Link>
+                );
+              })}
+            </div>
+
             <p className="border-b px-4 py-1.5 text-[11px] text-muted-foreground">
-              Role, company, and salary from the alert email when we can read
-              them. Links open the job posting or the Gmail alert — not shown
-              when we don&apos;t have a real destination. Trash removes a row;
-              sync won&apos;t bring it back.
+              New shows listings from the last 30 days whose title matches a
+              role you are tracking. All shows every listing from the last 30
+              days.
             </p>
             {data.opportunities.length === 0 ? (
               <div className="flex flex-col items-center gap-3 px-4 py-8 text-center">
                 <p className="text-xs text-muted-foreground">
-                  {data.lastResult?.ok
-                    ? "Sync ran. That folder had no matching emails in the lookback window. If alerts live in a different Gmail account or folder, tell me the exact name."
-                    : "No listings harvested yet. Sync now to read the Gmail folder."}
+                  {emptyMessage(data)}
                 </p>
-                <ScanNowButton prominent />
+                {data.view === "new" || data.view === "all" ? (
+                  <ScanNowButton prominent />
+                ) : null}
               </div>
             ) : (
-              <OpportunityList jobs={data.opportunities} />
+              <OpportunityList jobs={data.opportunities} view={data.view} />
             )}
           </section>
 
