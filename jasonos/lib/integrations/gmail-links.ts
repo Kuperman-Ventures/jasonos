@@ -1,16 +1,14 @@
 // Gmail deep-link builder + normalizer.
 //
-// Why this exists: links like `https://mail.google.com/mail/u/0/#inbox/<id>`
-// often "open Gmail but not the specific email." Two things break them:
+// Working form (tested Dec 8):
+//   https://mail.google.com/mail/?authuser=<email>#all/<threadId>
+// with `@` left unencoded in the account. The older
+// `/mail/u/<email or index>/#...` form returns Gmail's "Temporary Error"
+// page (with `@` or `%40` in the path).
 //
-//   1. `u/0` is an account *index*, not an account. When Jason is signed into
-//      more than one Google account, `u/0` may be the wrong mailbox — the
-//      thread id doesn't exist there, so Gmail just lands on the inbox.
-//      Addressing the mailbox by email (`u/<email>`) routes to the right
-//      account regardless of sign-in order.
-//   2. `#inbox/<id>` only resolves if the thread is still in the Inbox. Once a
-//      thread is archived/labeled it 404s to the inbox view. `#all/<id>`
-//      resolves the conversation wherever it lives.
+// `#all/<id>` resolves the conversation wherever it lives (inbox, archive,
+// or a label). Single-view hashes (`#inbox/`, `#label/.../`, etc.) are
+// promoted to `#all/` for the same reason.
 //
 // Use `gmailThreadUrl()` when building our own links, and `normalizeGmailUrl()`
 // to repair links authored elsewhere (e.g. the Morning Brief publisher).
@@ -28,19 +26,30 @@ export function gmailAccount(): string {
   );
 }
 
+/** Encode mailbox for authuser: keep `@`, encode other reserved characters. */
+export function encodeAuthuserMailbox(email: string): string {
+  let decoded = email.trim();
+  try {
+    decoded = decodeURIComponent(decoded);
+  } catch {
+    // keep as-is
+  }
+  return encodeURIComponent(decoded).replace(/%40/gi, "@");
+}
+
+const GMAIL_HOST_RE = /^https?:\/\/mail\.google\.com\/mail\/?/i;
+
+const GMAIL_THREAD_HASH_RE =
+  /#(?:all|inbox|imp|starred|sent|label\/[^/]+)\/([A-Za-z0-9_-]{4,})$/i;
+
 /**
  * A permalink that opens a specific Gmail conversation in the right mailbox.
  * `#all/` resolves the thread wherever it lives (inbox, archive, or a label).
  */
 export function gmailThreadUrl(threadId: string, accountEmail?: string): string {
-  const account = encodeURIComponent(accountEmail || gmailAccount());
-  return `https://mail.google.com/mail/u/${account}/#all/${threadId}`;
+  const account = encodeAuthuserMailbox(accountEmail || gmailAccount());
+  return `https://mail.google.com/mail/?authuser=${account}#all/${threadId}`;
 }
-
-const GMAIL_HOST_RE = /^https?:\/\/mail\.google\.com\/mail\//i;
-
-const GMAIL_THREAD_HASH_RE =
-  /#(?:all|inbox|imp|starred|sent|label\/[^/]+)\/([A-Za-z0-9_-]{4,})$/;
 
 /** True when the URL is a Gmail permalink with a concrete thread/message id. */
 export function isValidGmailThreadUrl(url: string | null | undefined): boolean {
@@ -75,7 +84,7 @@ export function sanitizeGmailThreadUrl(
 
 /**
  * Repair a Gmail URL so it opens the specific thread in the correct account:
- *   - rewrite the `u/<index-or-email>` segment to the configured account, and
+ *   - rewrite to `?authuser=<configured account>#all/<id>`, and
  *   - promote `#inbox/<id>` (and other single-view hashes) to `#all/<id>` so
  *     archived/labeled threads still resolve.
  * Non-Gmail URLs (and anything we don't recognize) are returned unchanged.
@@ -83,25 +92,21 @@ export function sanitizeGmailThreadUrl(
 export function normalizeGmailUrl(url: string): string {
   if (!GMAIL_HOST_RE.test(url)) return url;
   try {
-    const account = encodeURIComponent(gmailAccount());
-    let out = url;
-
-    // Normalize the mailbox segment: /mail/u/0/ or /mail/u/2/ or a stale email
-    // → /mail/u/<account>/. Also handles the account-less /mail/#... form.
-    if (/\/mail\/u\/[^/]+\//.test(out)) {
-      out = out.replace(/\/mail\/u\/[^/]+\//, `/mail/u/${account}/`);
-    } else {
-      out = out.replace(/\/mail\/(#|$)/, `/mail/u/${account}/$1`);
-    }
-
-    // Promote a single-view hash to #all so the conversation resolves anywhere.
-    // Only when the hash points at a specific thread id (has a trailing id).
-    out = out.replace(
-      /#(?:inbox|imp|starred|sent|label\/[^/]+)\/([A-Za-z0-9_-]+)$/,
+    const parsed = new URL(url);
+    let hash = parsed.hash || "";
+    // Strip query junk stuck on the hash (legacy).
+    hash = hash.split("?")[0] || hash;
+    hash = hash.replace(
+      /^#(?:inbox|imp|starred|sent|label\/[^/]+)\/([A-Za-z0-9_-]+)$/i,
       "#all/$1"
     );
-
-    return out;
+    const thread = hash.match(/^#all\/([A-Za-z0-9_-]+)$/i)?.[1];
+    if (!thread) {
+      // No thread id — still rewrite the mailbox form when possible.
+      const account = encodeAuthuserMailbox(gmailAccount());
+      return `https://mail.google.com/mail/?authuser=${account}${hash}`;
+    }
+    return gmailThreadUrl(thread, gmailAccount());
   } catch {
     return url;
   }

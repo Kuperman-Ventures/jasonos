@@ -1,5 +1,6 @@
 import { jasonosDb, publicDb } from "./db";
 import { sanitizeSearch, uniqueAlerts } from "./result";
+import { sanitizeGmailThreadUrl } from "@/lib/integrations/gmail-links";
 
 function etDate(date = new Date()): string {
   return date.toLocaleDateString("en-CA", { timeZone: "America/New_York" });
@@ -395,7 +396,7 @@ export async function getJobAlerts(input: { limit?: number } = {}) {
     sb
       .from("job_opportunities")
       .select(
-        "id,title,company,location,compensation,status,job_url,gmail_url,received_at,first_seen_at"
+        "id,title,company,location,compensation,status,job_url,gmail_url,gmail_thread_id,account_email,received_at,first_seen_at"
       )
       .is("deleted_at", null)
       .neq("status", "passed")
@@ -405,10 +406,27 @@ export async function getJobAlerts(input: { limit?: number } = {}) {
     sb.from("job_alert_harvest_state").select("last_run_at,label_name,error,account_email").limit(1).maybeSingle(),
   ]);
   if (opps.error) throw new Error(opps.error.message);
+  const opportunities = (opps.data ?? []).map((row) => {
+    const {
+      gmail_thread_id: threadId,
+      account_email: accountEmail,
+      gmail_url: gmailUrl,
+      ...rest
+    } = row as {
+      gmail_thread_id: string | null;
+      account_email: string | null;
+      gmail_url: string | null;
+      [key: string]: unknown;
+    };
+    return {
+      ...rest,
+      gmail_url: sanitizeGmailThreadUrl(gmailUrl, threadId, accountEmail),
+    };
+  });
   return {
     last_scan: harvest.data ?? null,
     keywords: keywords.data ?? [],
-    opportunities: opps.data ?? [],
+    opportunities,
   };
 }
 

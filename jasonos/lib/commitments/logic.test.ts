@@ -24,7 +24,7 @@ const sample = {
       to: "Will Duffy",
       due_date: "2026-10-08",
       source: "gmail",
-      source_url: "https://mail.google.com/mail/u/0/#all/abc",
+      source_url: "https://mail.google.com/mail/?authuser=jason@kupermanadvisors.com#all/abc",
       context: "Re: Kickoff",
     },
     { promise: "Share the deck", to: "Richard", due_date: null, source: "granola" },
@@ -163,15 +163,15 @@ describe("normalizeCommitmentSourceUrl", () => {
   it("keeps gmail authuser and drops other query noise", () => {
     assert.equal(
       normalizeCommitmentSourceUrl(
-        "https://mail.google.com/mail/u/0/?authuser=1&ui=2#all/abc"
+        "https://mail.google.com/mail/?authuser=1&ui=2#all/abc"
       ),
-      "https://mail.google.com/mail/u/0/?authuser=1#all/abc"
+      "https://mail.google.com/mail/?authuser=1#all/abc"
     );
     assert.equal(
       normalizeCommitmentSourceUrl(
-        "https://mail.google.com/mail/u/0/#all/abc?authuser=1&ui=2"
+        "https://mail.google.com/mail/#all/abc?authuser=1&ui=2"
       ),
-      "https://mail.google.com/mail/u/0/?authuser=1#all/abc"
+      "https://mail.google.com/mail/?authuser=1#all/abc"
     );
   });
 

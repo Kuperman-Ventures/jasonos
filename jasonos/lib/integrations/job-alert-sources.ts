@@ -76,10 +76,6 @@ function decodeEntities(s: string): string {
     .replace(/&gt;/gi, ">");
 }
 
-function hasLogoImage(inner: string): boolean {
-  return /<img\b[^>]*\balt\s*=\s*(?:Logo|"Logo"|'Logo')/i.test(inner);
-}
-
 function htmlCardToLines(inner: string): string[] {
   const withBreaks = inner
     .replace(/<\/span>/gi, "\n")
@@ -95,10 +91,13 @@ function htmlCardToLines(inner: string): string[] {
 }
 
 function finishGoogleCard(lines: string[]): SourceCard | null {
-  if (lines.length < 2) return null;
-  const title = lines[0]!;
-  const company = lines[1] || null;
-  const third = lines[2] ?? null;
+  // Drop a leading letter tile (one or two characters) when present.
+  let body = lines;
+  if (body[0] && body[0].length <= 2) body = body.slice(1);
+  if (body.length < 2) return null;
+  const title = body[0]!;
+  const company = body[1] || null;
+  const third = body[2] ?? null;
   const location = third && !/^via\s+/i.test(third) ? third : null;
   return {
     title,
@@ -110,9 +109,14 @@ function finishGoogleCard(lines: string[]): SourceCard | null {
   };
 }
 
+function isGoogleJobCard(lines: string[]): boolean {
+  return lines.some((line) => /^via\s+/i.test(line));
+}
+
 /**
- * Google job alerts are HTML-only. Job cards are redirect <a> tags that
- * include a company logo image; header / "Explore jobs" links do not.
+ * Google job alerts are HTML-only. Job cards are redirect <a> tags whose
+ * text includes a "via …" source line; header / "Explore jobs" links do not.
+ * Company logos and letter tiles are both accepted.
  */
 export function extractGoogleCards(html: string): SourceCard[] {
   if (!html?.trim()) return [];
@@ -131,8 +135,9 @@ export function extractGoogleCards(html: string): SourceCard[] {
     if (closeIdx < 0) continue;
     const inner = html.slice(start, closeIdx);
     openRe.lastIndex = closeIdx + 4;
-    if (!hasLogoImage(inner)) continue;
-    const card = finishGoogleCard(htmlCardToLines(inner));
+    const lines = htmlCardToLines(inner);
+    if (!isGoogleJobCard(lines)) continue;
+    const card = finishGoogleCard(lines);
     if (card) cards.push(card);
   }
 

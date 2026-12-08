@@ -236,23 +236,31 @@ export async function getJobAlertHarvestState(): Promise<{
   }
 }
 
-function listingsFromMessage(msg: GmailThreadMessage): ListingDraft[] {
+function listingsFromMessage(msg: GmailThreadMessage): {
+  drafts: ListingDraft[];
+  sourceCards: number;
+  parser: "linkedin" | "google" | "fallback";
+} {
   const sourceCards = parseSourceCards({
     from: msg.from,
     plaintextBody: msg.plaintextBody,
     htmlBody: msg.htmlBody,
   });
   if (sourceCards.length) {
-    return dedupeListingDrafts(
-      sourceCards.map((card) => ({
-        title: card.title.slice(0, 180),
-        company: card.company,
-        location: card.location,
-        compensation: card.compensation,
-        jobUrl: sanitizeJobListingUrl(card.url),
-        parser: card.parser,
-      }))
-    );
+    return {
+      drafts: dedupeListingDrafts(
+        sourceCards.map((card) => ({
+          title: card.title.slice(0, 180),
+          company: card.company,
+          location: card.location,
+          compensation: card.compensation,
+          jobUrl: sanitizeJobListingUrl(card.url),
+          parser: card.parser,
+        }))
+      ),
+      sourceCards: sourceCards.length,
+      parser: sourceCards[0]!.parser,
+    };
   }
 
   const cards = extractJobCards(msg.htmlBody, msg.plaintextBody, msg.snippet);
@@ -260,7 +268,7 @@ function listingsFromMessage(msg: GmailThreadMessage): ListingDraft[] {
   const subjectComp = extractCompensation(subject);
   const hiringCompany = peelHiringPhrase(cleanSubject(msg.subject ?? "")).company;
 
-  return dedupeListingDrafts(
+  const drafts = dedupeListingDrafts(
     cards.length
       ? cards.map((c) => {
           const cardTitle = c.title ? cleanJobAlertTitle(c.title) : null;
@@ -303,6 +311,7 @@ function listingsFromMessage(msg: GmailThreadMessage): ListingDraft[] {
           })(),
         ]
   );
+  return { drafts, sourceCards: 0, parser: "fallback" };
 }
 
 async function listFolderMessages(
@@ -470,6 +479,7 @@ export async function harvestJobAlertsFromGmail(
       account_email: string;
       received_at: string | null;
       listings_found: number;
+      parse_note: string;
     }[] = [];
     let mailboxInserted = 0;
 
@@ -480,7 +490,12 @@ export async function harvestJobAlertsFromGmail(
           ? new Date(msg.date).toISOString()
           : new Date().toISOString();
       const sender = parseSender(msg.from);
-      const listings = listingsFromMessage(msg);
+      const {
+        drafts: listings,
+        sourceCards,
+        parser: sourceParser,
+      } = listingsFromMessage(msg);
+      const parseNote = `sender=${sender.email} html=${(msg.htmlBody ?? "").length} text=${(msg.plaintextBody ?? "").length} cards=${sourceCards} parser=${sourceParser}`;
       let found = 0;
 
       const draftRows = listings
@@ -617,6 +632,7 @@ export async function harvestJobAlertsFromGmail(
         account_email: mailbox.accountEmail,
         received_at: receivedAt,
         listings_found: found,
+        parse_note: parseNote,
       });
     }
 

@@ -45,6 +45,13 @@ const GOOGLE_SAMPLE = `<a href="https://notifications.googleapis.com/email/redir
 <div><img alt="Time icon" src=x><span>Dec 7</span><img alt="Work icon" src=y><span>Full-time</span></div>
 </div></td></tr></table></a>`;
 
+const GOOGLE_LETTER_TILE_SAMPLE = `<a href="https://notifications.googleapis.com/email/redirect?t=CARD2"><table><tr>
+<td aria-hidden=true><table><tr><td style="font-size: 28px;">P</td></tr></table></td>
+<td><div><span style="font-size: 16px;">Senior CTV / Supply Partnerships</span>
+<div>PWR-ADS</div><div><span>New York, NY, United States</span></div><div>via BeBee</div>
+<div><img alt="Time icon" src=x><span>Nov 26</span><img alt="Work icon" src=y><span>Full-time</span></div>
+</div></td></tr></table></a>`;
+
 const GOOGLE_HEADER_ONLY = `
 <a href="https://notifications.googleapis.com/email/redirect?t=HEADER">Google Job Alerts</a>
 <a href="https://notifications.googleapis.com/email/redirect?t=EXPLORE">Explore jobs</a>
@@ -102,7 +109,20 @@ describe("extractGoogleCards", () => {
     });
   });
 
-  it("ignores header and Explore jobs links without a logo", () => {
+  it("parses a letter-tile card (no logo image)", () => {
+    const cards = extractGoogleCards(GOOGLE_LETTER_TILE_SAMPLE);
+    assert.equal(cards.length, 1);
+    assert.deepEqual(cards[0], {
+      title: "Senior CTV / Supply Partnerships",
+      company: "PWR-ADS",
+      location: "New York, NY, United States",
+      compensation: null,
+      url: null,
+      parser: "google",
+    });
+  });
+
+  it("ignores header and Explore jobs links without a via line", () => {
     assert.deepEqual(extractGoogleCards(GOOGLE_HEADER_ONLY), []);
   });
 });
