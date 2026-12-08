@@ -44,15 +44,16 @@ export interface HistoryEntry {
 }
 
 export function gmailThreadUrl(account: string, threadId: string): string {
-  // /mail/u/<email>/ with @ encoded as %40 opens a dead Gmail page.
-  // authuser selects the mailbox and #all opens the conversation.
+  // /mail/u/<email>/ returns Gmail's Temporary Error page. authuser selects
+  // the mailbox; keep @ unencoded (encodeURIComponent then restore @).
   let mailbox = account;
   try {
     mailbox = decodeURIComponent(account);
   } catch {
     mailbox = account;
   }
-  return `https://mail.google.com/mail/?authuser=${encodeURIComponent(mailbox)}#all/${threadId}`;
+  const encoded = encodeURIComponent(mailbox).replace(/%40/gi, "@");
+  return `https://mail.google.com/mail/?authuser=${encoded}#all/${threadId}`;
 }
 
 /** Stored touch links sometimes encode @ in the mailbox. Gmail will not open those. */

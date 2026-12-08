@@ -69,7 +69,7 @@ Add something like this to the Claude publisher prompt:
 > (Gmail message/thread, article URL, LinkedIn post, calendar event), include
 > it inline as a markdown link on that item, e.g.
 > `- [AI Visibility Pulse](https://…)` or
-> `HubSpot delete request ([open in Gmail](https://mail.google.com/mail/u/0/#all/THREAD_ID)).`
+> `HubSpot delete request ([open in Gmail](https://mail.google.com/mail/?authuser=jason@kupermanadvisors.com#all/THREAD_ID)).`
 > Prefer the article/source URL for newsletters and a Gmail thread permalink
 > for actionable inbox items. Skip tracking/unsubscribe links.
 >
