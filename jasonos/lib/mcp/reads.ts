@@ -394,8 +394,11 @@ export async function getJobAlerts(input: { limit?: number } = {}) {
   const [opps, keywords, harvest] = await Promise.all([
     sb
       .from("job_opportunities")
-      .select("id,title,company,compensation,job_url,gmail_url,received_at,first_seen_at")
+      .select(
+        "id,title,company,location,compensation,status,job_url,gmail_url,received_at,first_seen_at"
+      )
       .is("deleted_at", null)
+      .neq("status", "passed")
       .order("received_at", { ascending: false })
       .limit(limit),
     sb.from("job_alert_keywords").select("id,keyword").order("keyword", { ascending: true }).limit(80),

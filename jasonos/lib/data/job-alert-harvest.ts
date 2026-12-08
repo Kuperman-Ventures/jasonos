@@ -19,10 +19,16 @@ import {
   pickJobListingUrl,
   sanitizeJobListingUrl,
 } from "@/lib/integrations/job-listing-urls";
-import { cleanJobAlertTitle, normalizeOpportunityFields } from "@/lib/data/parse-job-opportunity";
+import { parseSourceCards } from "@/lib/integrations/job-alert-sources";
+import {
+  cleanJobAlertTitle,
+  normalizeOpportunityFields,
+  peelHiringPhrase,
+} from "@/lib/data/parse-job-opportunity";
 import {
   dedupeListingDrafts,
   opportunityFingerprint,
+  type ListingDraft,
 } from "@/lib/data/job-opportunity-dedup";
 import {
   GOOGLE_GMAIL,
@@ -32,10 +38,11 @@ import {
 import { createServiceRoleClient } from "@/lib/supabase/server";
 import { appendSyncLog } from "@/lib/outreach/sync-log";
 
-const LOOKBACK_DAYS = 14;
+const LOOKBACK_DAYS = 30;
 const FALLBACK_LOOKBACK_DAYS = 90;
-const MAX_LIST = 250;
+const MAX_LIST = 1000;
 const MAX_FETCH_PER_RUN = 50;
+const SEEN_ID_CHUNK = 200;
 const STATE_ID = "default";
 
 export interface JobAlertMailboxResult {
@@ -62,6 +69,15 @@ export interface JobAlertHarvestResult {
   mailboxes: JobAlertMailboxResult[];
   error?: string;
 }
+
+type ExistingOpp = {
+  id: string;
+  job_url: string | null;
+  fingerprint: string;
+  parser: string | null;
+  received_at: string;
+  deleted_at: string | null;
+};
 
 function hasConfig(): boolean {
   return Boolean(
@@ -220,15 +236,30 @@ export async function getJobAlertHarvestState(): Promise<{
   }
 }
 
-function listingsFromMessage(msg: GmailThreadMessage): {
-  title: string;
-  jobUrl: string | null;
-  compensation: string | null;
-  company: string | null;
-}[] {
+function listingsFromMessage(msg: GmailThreadMessage): ListingDraft[] {
+  const sourceCards = parseSourceCards({
+    from: msg.from,
+    plaintextBody: msg.plaintextBody,
+    htmlBody: msg.htmlBody,
+  });
+  if (sourceCards.length) {
+    return dedupeListingDrafts(
+      sourceCards.map((card) => ({
+        title: card.title.slice(0, 180),
+        company: card.company,
+        location: card.location,
+        compensation: card.compensation,
+        jobUrl: sanitizeJobListingUrl(card.url),
+        parser: card.parser,
+      }))
+    );
+  }
+
   const cards = extractJobCards(msg.htmlBody, msg.plaintextBody, msg.snippet);
   const subject = cleanJobAlertTitle(cleanSubject(msg.subject ?? ""));
   const subjectComp = extractCompensation(subject);
+  const hiringCompany = peelHiringPhrase(cleanSubject(msg.subject ?? "")).company;
+
   return dedupeListingDrafts(
     cards.length
       ? cards.map((c) => {
@@ -237,14 +268,17 @@ function listingsFromMessage(msg: GmailThreadMessage): {
           const normalized = normalizeOpportunityFields(
             rawTitle,
             companyFromTitle(rawTitle) ??
-              (subject ? companyFromTitle(subject) : null),
+              (subject ? companyFromTitle(subject) : null) ??
+              hiringCompany,
             c.compensation ?? subjectComp
           );
           return {
             title: normalized.title.slice(0, 180),
             jobUrl: sanitizeJobListingUrl(c.url),
             compensation: normalized.compensation,
-            company: normalized.company,
+            company: normalized.company ?? hiringCompany,
+            location: null,
+            parser: null,
           };
         })
       : [
@@ -252,7 +286,7 @@ function listingsFromMessage(msg: GmailThreadMessage): {
             const rawTitle = subject || "Job alert";
             const normalized = normalizeOpportunityFields(
               rawTitle,
-              companyFromTitle(rawTitle),
+              companyFromTitle(rawTitle) ?? hiringCompany,
               subjectComp ??
                 extractCompensation(msg.plaintextBody ?? msg.snippet ?? "")
             );
@@ -262,7 +296,9 @@ function listingsFromMessage(msg: GmailThreadMessage): {
                 pickJobListingUrl(msg.htmlBody, msg.plaintextBody, msg.snippet)
               ),
               compensation: normalized.compensation,
-              company: normalized.company,
+              company: normalized.company ?? hiringCompany,
+              location: null,
+              parser: null,
             };
           })(),
         ]
@@ -289,6 +325,39 @@ async function listFolderMessages(
     accessToken,
   });
   return { listed: wider, lookbackDays: FALLBACK_LOOKBACK_DAYS };
+}
+
+async function loadExistingOpportunities(
+  sb: ReturnType<typeof createServiceRoleClient>,
+  drafts: { jobUrl: string | null; fingerprint: string }[]
+): Promise<ExistingOpp[]> {
+  const urls = [...new Set(drafts.map((d) => d.jobUrl).filter(Boolean))] as string[];
+  const fps = [...new Set(drafts.map((d) => d.fingerprint))];
+  const rows: ExistingOpp[] = [];
+  const select =
+    "id,job_url,fingerprint,parser,received_at,deleted_at";
+
+  if (urls.length) {
+    const { data } = await sb
+      .from("job_opportunities")
+      .select(select)
+      .in("job_url", urls);
+    for (const row of data ?? []) rows.push(row as ExistingOpp);
+  }
+  if (fps.length) {
+    const { data } = await sb
+      .from("job_opportunities")
+      .select(select)
+      .in("fingerprint", fps);
+    for (const row of data ?? []) {
+      if (!rows.some((r) => r.id === row.id)) rows.push(row as ExistingOpp);
+    }
+  }
+  return rows;
+}
+
+function laterIso(a: string, b: string): string {
+  return Date.parse(a) >= Date.parse(b) ? a : b;
 }
 
 export async function harvestJobAlertsFromGmail(
@@ -357,6 +426,7 @@ export async function harvestJobAlertsFromGmail(
   let unseenTotal = 0;
   let scannedTotal = 0;
   let lookbackDays = LOOKBACK_DAYS;
+  let richestListed = -1;
   const mailboxes: JobAlertMailboxResult[] = [];
   const primary = targets[0]!;
 
@@ -365,16 +435,21 @@ export async function harvestJobAlertsFromGmail(
       label.id,
       mailbox.token
     );
-    lookbackDays = Math.max(lookbackDays, usedLookback);
+    if (listed.length > richestListed) {
+      richestListed = listed.length;
+      lookbackDays = usedLookback;
+    }
     listedTotal += listed.length;
 
     const ids = listed.map((m) => m.id);
     const seen = new Set<string>();
-    if (ids.length) {
+    for (let i = 0; i < ids.length; i += SEEN_ID_CHUNK) {
+      const chunk = ids.slice(i, i + SEEN_ID_CHUNK);
+      if (!chunk.length) continue;
       const { data: seenRows } = await sb
         .from("job_alert_seen_messages")
         .select("message_id")
-        .in("message_id", ids);
+        .in("message_id", chunk);
       for (const row of seenRows ?? []) {
         if (row.message_id) seen.add(row.message_id as string);
       }
@@ -408,66 +483,132 @@ export async function harvestJobAlertsFromGmail(
       const listings = listingsFromMessage(msg);
       let found = 0;
 
-      for (const listing of listings) {
-        const titleKey = normKey(listing.title);
-        if (!titleKey) {
+      const draftRows = listings
+        .map((listing) => {
+          const titleKey = normKey(listing.title);
+          if (!titleKey) return null;
+          return {
+            listing,
+            fingerprint: fingerprint(
+              listing.jobUrl,
+              msg.threadId,
+              listing.title,
+              listing.company
+            ),
+          };
+        })
+        .filter(Boolean) as {
+        listing: ListingDraft;
+        fingerprint: string;
+      }[];
+
+      skipped += listings.length - draftRows.length;
+
+      const existing = await loadExistingOpportunities(
+        sb,
+        draftRows.map((d) => ({
+          jobUrl: d.listing.jobUrl,
+          fingerprint: d.fingerprint,
+        }))
+      );
+      const byUrl = new Map<string, ExistingOpp>();
+      const byFp = new Map<string, ExistingOpp>();
+      for (const row of existing) {
+        if (row.job_url) byUrl.set(row.job_url, row);
+        byFp.set(row.fingerprint, row);
+      }
+
+      const nowIso = new Date().toISOString();
+      const gmailUrl = sanitizeGmailThreadUrl(
+        null,
+        msg.threadId,
+        mailbox.accountEmail
+      );
+
+      for (const { listing, fingerprint: fp } of draftRows) {
+        const match =
+          (listing.jobUrl ? byUrl.get(listing.jobUrl) : undefined) ??
+          byFp.get(fp);
+
+        if (match?.deleted_at) {
           skipped += 1;
           continue;
         }
-        const fp = fingerprint(
-          listing.jobUrl,
-          msg.threadId,
-          listing.title,
-          listing.company
-        );
-        const { data, error } = await sb
-          .from("job_opportunities")
-          .upsert(
-            {
-              fingerprint: fp,
-              gmail_thread_id: msg.threadId,
-              gmail_message_id: msg.id,
-              account_email: mailbox.accountEmail,
-              source_label: label.name,
-              from_email: sender.email || null,
-              from_name: sender.name || null,
-              subject: msg.subject ?? null,
-              title: listing.title,
-              company: listing.company,
-              compensation: listing.compensation,
-              job_url: listing.jobUrl,
-              gmail_url: sanitizeGmailThreadUrl(
-                null,
-                msg.threadId,
-                mailbox.accountEmail
-              ),
-              snippet: (msg.snippet ?? "").slice(0, 280) || null,
-              received_at: receivedAt,
-              last_seen_at: new Date().toISOString(),
-            },
-            { onConflict: "fingerprint" }
-          )
-          .select("id,first_seen_at,last_seen_at,deleted_at")
-          .maybeSingle();
+
+        if (match) {
+          const keepParsed = Boolean(match.parser) && !listing.parser;
+          const patch: Record<string, unknown> = {
+            last_seen_at: nowIso,
+            received_at: laterIso(match.received_at, receivedAt),
+            gmail_thread_id: msg.threadId,
+            gmail_message_id: msg.id,
+            gmail_url: gmailUrl,
+            subject: msg.subject ?? null,
+            snippet: (msg.snippet ?? "").slice(0, 280) || null,
+            from_email: sender.email || null,
+            from_name: sender.name || null,
+            account_email: mailbox.accountEmail,
+            source_label: label.name,
+          };
+          if (!keepParsed) {
+            patch.title = listing.title;
+            patch.parser = listing.parser;
+            if (listing.company != null) patch.company = listing.company;
+            if (listing.location != null) patch.location = listing.location;
+          }
+          if (listing.compensation != null) {
+            patch.compensation = listing.compensation;
+          }
+          if (listing.jobUrl != null) patch.job_url = listing.jobUrl;
+
+          const { error } = await sb
+            .from("job_opportunities")
+            .update(patch)
+            .eq("id", match.id);
+          if (error) {
+            console.warn("[job-alert-harvest] update failed:", error.message);
+            skipped += 1;
+            continue;
+          }
+          found += 1;
+          duplicates += 1;
+          continue;
+        }
+
+        const { error } = await sb.from("job_opportunities").insert({
+          fingerprint: fp,
+          gmail_thread_id: msg.threadId,
+          gmail_message_id: msg.id,
+          account_email: mailbox.accountEmail,
+          source_label: label.name,
+          from_email: sender.email || null,
+          from_name: sender.name || null,
+          subject: msg.subject ?? null,
+          title: listing.title,
+          company: listing.company,
+          location: listing.location,
+          parser: listing.parser,
+          compensation: listing.compensation,
+          job_url: listing.jobUrl,
+          gmail_url: gmailUrl,
+          snippet: (msg.snippet ?? "").slice(0, 280) || null,
+          received_at: receivedAt,
+          last_seen_at: nowIso,
+          status: "new",
+        });
 
         if (error) {
-          console.warn("[job-alert-harvest] upsert failed:", error.message);
-          skipped += 1;
-          continue;
-        }
-        if (data?.deleted_at) {
-          // Jason removed this listing. Leave it hidden.
+          if (error.code === "23505") {
+            skipped += 1;
+            continue;
+          }
+          console.warn("[job-alert-harvest] insert failed:", error.message);
           skipped += 1;
           continue;
         }
         found += 1;
-        const first = data?.first_seen_at as string | undefined;
-        const last = data?.last_seen_at as string | undefined;
-        if (first && last && first !== last) duplicates += 1;
-        else {
-          inserted += 1;
-          mailboxInserted += 1;
-        }
+        inserted += 1;
+        mailboxInserted += 1;
       }
 
       seenRows.push({
