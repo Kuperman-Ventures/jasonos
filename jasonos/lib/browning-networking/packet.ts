@@ -17,13 +17,28 @@ export type MailAttachmentFile = {
   messageId: string;
 };
 
-/** Resume by filename: resume/cv, or the person's last name. */
+function contactLastName(contactName?: string | null): string | null {
+  const last = (contactName ?? "").trim().split(/\s+/).filter(Boolean).pop()?.toLowerCase();
+  return last && last.length >= 3 ? last : null;
+}
+
+/** True when the filename looks like a resume/CV document. */
+export function isGenericResumeFilename(filename: string): boolean {
+  return /resume|curriculum|cv\b|\bcv[._-]|\.cv\./i.test(filename);
+}
+
+/**
+ * Resume by filename for this person. Last name wins. A file clearly named for
+ * someone else (Gillings_…_Resume) must not attach to James on a multi-client
+ * Tracy packet.
+ */
 export function isResumeFilename(filename: string, contactName?: string | null): boolean {
   const name = filename.toLowerCase();
-  if (/resume|curriculum|cv\b|\bcv[._-]|\.cv\./i.test(name)) return true;
-  const last = (contactName ?? "").trim().split(/\s+/).filter(Boolean).pop()?.toLowerCase();
-  if (last && last.length >= 3 && name.includes(last)) return true;
-  return false;
+  const last = contactLastName(contactName);
+  if (last && name.includes(last)) return true;
+  if (!last && isGenericResumeFilename(name)) return true;
+  // Unlabeled resume.pdf / CV.docx — only when we have no person to match.
+  return !last && isGenericResumeFilename(name);
 }
 
 export function pickResumeAttachment(
@@ -31,7 +46,26 @@ export function pickResumeAttachment(
   contactName?: string | null
 ): MailAttachmentFile | null {
   if (!files.length) return null;
-  const named = files.find((file) => isResumeFilename(file.filename, contactName));
+  const last = contactLastName(contactName);
+  if (last) {
+    const forPerson = files.filter((file) => file.filename.toLowerCase().includes(last));
+    if (forPerson.length) {
+      return (
+        forPerson.find((file) => isGenericResumeFilename(file.filename)) ??
+        forPerson[0] ??
+        null
+      );
+    }
+    // Multi-client packet: only this person's labeled file, never a peer's.
+    const unlabeled = files.filter((file) => {
+      const name = file.filename.toLowerCase();
+      if (!isGenericResumeFilename(name)) return false;
+      // "Jane_Smith_Resume.pdf" is labeled; "resume.pdf" is not.
+      return !/[a-z]{3,}_[a-z]{3,}/i.test(name.replace(/\.[^.]+$/, ""));
+    });
+    return unlabeled[0] ?? null;
+  }
+  const named = files.find((file) => isGenericResumeFilename(file.filename));
   if (named) return named;
   const pdf = files.find((file) => file.filename.toLowerCase().endsWith(".pdf"));
   return pdf ?? files[0] ?? null;
