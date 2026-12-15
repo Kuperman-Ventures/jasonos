@@ -101,6 +101,7 @@ describe("public JasonOS paths", () => {
     assert.equal(isCronPath("/api/browning-networking/reminders"), true);
     assert.equal(isCronPath("/api/family-meeting/freeze-print"), true);
     assert.equal(isCronPath("/api/webinars/week-email"), true);
+    assert.equal(isCronPath("/api/cron/site-traffic"), true);
     assert.equal(isCronPath("/api/dashboard/action-queue"), false);
   });
 });
