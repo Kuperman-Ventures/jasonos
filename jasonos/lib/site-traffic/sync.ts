@@ -1,6 +1,7 @@
 import "server-only";
 
 import { etToday } from "@/lib/dates";
+import { fetchConversionRows } from "@/lib/site-traffic/conversions";
 import { aggregateVisits } from "@/lib/vercel-analytics";
 import { buildSyncRows, type SiteSyncResult } from "@/lib/site-traffic/rows";
 import { upsertTrafficRows } from "@/lib/site-traffic/store";
@@ -22,10 +23,16 @@ export async function syncSiteTraffic(today = etToday()): Promise<SiteTrafficSyn
     };
   }
   const built = await buildSyncRows({ aggregateVisits }, today);
-  const upserted = await upsertTrafficRows(built.rows);
+  const conversions = await fetchConversionRows(today);
+  const upserted = await upsertTrafficRows([...built.rows, ...conversions.rows]);
+  const sites = built.sites.map((site) =>
+    conversions.warning && (site.site === "ka" || site.site === "book")
+      ? { ...site, warning: site.warning ?? conversions.warning }
+      : site
+  );
   return {
     ok: built.sites.every((site) => site.ok),
     upserted,
-    sites: built.sites,
+    sites,
   };
 }

@@ -41,6 +41,11 @@ export type TrafficSiteView = {
   referrers: TrafficRank[];
   sources: TrafficSourceRank[];
   pages: TrafficRank[];
+  /** Null on Refactor Sprint, which has neither form. */
+  newsletter: number | null;
+  newsletterChange: TrafficChange | null;
+  worksheets: number | null;
+  worksheetsChange: TrafficChange | null;
 };
 
 export type TrafficChartPoint = {
@@ -96,6 +101,19 @@ export function buildTrafficView(
         medium: topPair(rows, site.id, "utm_medium", rank.key, listFrom, today),
         campaign: topPair(rows, site.id, "utm_campaign", rank.key, listFrom, today),
       }));
+      const conversions = site.id !== "refactor";
+      const newsletter = conversions
+        ? sumTotal(rows, site.id, "newsletter_signups", headlineFrom, today)
+        : null;
+      const priorNewsletter = conversions
+        ? sumTotal(rows, site.id, "newsletter_signups", priorFrom, priorTo)
+        : null;
+      const worksheets = conversions
+        ? sumTotal(rows, site.id, "worksheet_downloads", headlineFrom, today)
+        : null;
+      const priorWorksheets = conversions
+        ? sumTotal(rows, site.id, "worksheet_downloads", priorFrom, priorTo)
+        : null;
       return {
         site: site.id,
         label: site.label,
@@ -104,6 +122,10 @@ export function buildTrafficView(
         pageviews: pageviews.value,
         visitorsChange: change(visitors, priorVisitors),
         pageviewsChange: change(pageviews, priorPageviews),
+        newsletter: newsletter ? newsletter.value : null,
+        newsletterChange: newsletter && priorNewsletter ? change(newsletter, priorNewsletter) : null,
+        worksheets: worksheets ? worksheets.value : null,
+        worksheetsChange: worksheets && priorWorksheets ? change(worksheets, priorWorksheets) : null,
         referrers: top(rows, site.id, "referrer", listFrom, today).map((rank) => ({
           ...rank,
           label: rank.key === DIRECT_KEY ? "Direct" : rank.label,
