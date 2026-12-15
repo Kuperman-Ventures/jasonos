@@ -44,6 +44,8 @@ export const config: VercelConfig = {
     "app/api/browning-networking/holds/route.ts": { maxDuration: 60 },
     "app/api/browning-networking/reminders/route.ts": { maxDuration: 60 },
     "app/api/webinars/week-email/route.ts": { maxDuration: 60 },
+    // Site traffic reads Vercel Web Analytics for three sites.
+    "app/api/cron/site-traffic/route.ts": { maxDuration: 300 },
     // Daily Sync: Gmail/Outlook/Calendar/Beeper + follow-up capture.
     "app/api/sync/daily/route.ts": { maxDuration: 300 },
     // Suggested Scan: 90-day Gmail + calendar + Beeper. Needs a long window.
@@ -96,6 +98,12 @@ export const config: VercelConfig = {
     {
       path: "/api/webinars/week-email?source=cron",
       schedule: "0 12 * * 1",
+    },
+    // Site traffic — 06:10 America/New_York during EST (11:10 UTC).
+    // During EDT this fires at 07:10 ET. Vercel cron runs in UTC.
+    {
+      path: "/api/cron/site-traffic?source=cron",
+      schedule: "10 11 * * *",
     },
   ],
 };

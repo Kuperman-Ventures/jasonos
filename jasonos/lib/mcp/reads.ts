@@ -117,6 +117,7 @@ export function listJasonosAreas() {
         ],
       },
       { area: "connections", tools: ["get_connection_status"] },
+      { area: "site_traffic", tools: ["get_site_traffic"] },
       {
         area: "connections_register",
         tools: [
