@@ -969,7 +969,7 @@ export function registerJasonosTools(server: McpServer) {
     {
       title: "Site traffic",
       description:
-        "Visitors and pageviews for Kuperman Advisors, The AI Architect Book, and Refactor Sprint, plus top referrers, UTM sources, and pages. Same numbers as CoSA → Traffic Dashboard. days is the window for the lists and chart (default 30). The visitor and pageview totals stay on the last 7 days versus the prior 7.",
+        "Visitors and pageviews for Kuperman Advisors, The AI Architect Book, and Refactor Sprint, plus top referrers, UTM sources, and pages. Kuperman Advisors and the book also include newsletter signups and worksheet downloads for the last 7 days versus the prior 7. Same numbers as CoSA → Traffic Dashboard. days is the window for the lists and chart (default 30).",
       inputSchema: z.object({
         site: z
           .enum(["ka", "book", "refactor"])

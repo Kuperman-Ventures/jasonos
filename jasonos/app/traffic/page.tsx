@@ -21,7 +21,7 @@ export default async function TrafficPage() {
       <PageHeader
         kicker="CoSA"
         title="Traffic Dashboard"
-        description="Visitors on kupermanadvisors.com, theaiarchitectbook.com, and refactorsprint.com. Numbers come from the daily Vercel sync."
+        description="Visitors on kupermanadvisors.com, theaiarchitectbook.com, and refactorsprint.com. The first two also show newsletter signups and worksheet downloads."
       />
       {error ? (
         <Banner rung={1}>Traffic could not be loaded: {error}</Banner>

@@ -99,5 +99,9 @@ describe("traffic dashboard aggregates", () => {
     assert.equal(view.chart.at(-1)?.ka, 20);
     const book = view.sites.find((site) => site.site === "book");
     assert.equal(book?.visitorsChange, null);
+    assert.equal(ka.newsletter, 0);
+    assert.equal(ka.worksheets, 0);
+    assert.equal(view.sites.find((site) => site.site === "refactor")?.newsletter, null);
+    assert.equal(view.sites.find((site) => site.site === "refactor")?.worksheets, null);
   });
 });

@@ -99,6 +99,20 @@ export function TrafficDashboard({ view }: { view: TrafficView }) {
               <div className="grid grid-cols-2 gap-3">
                 <Metric label="Visitors · 7 days" value={site.visitors} change={site.visitorsChange} />
                 <Metric label="Pageviews · 7 days" value={site.pageviews} change={site.pageviewsChange} />
+                {site.newsletter != null ? (
+                  <Metric
+                    label="Newsletter signups · 7 days"
+                    value={site.newsletter}
+                    change={site.newsletterChange}
+                  />
+                ) : null}
+                {site.worksheets != null ? (
+                  <Metric
+                    label="Worksheet downloads · 7 days"
+                    value={site.worksheets}
+                    change={site.worksheetsChange}
+                  />
+                ) : null}
               </div>
               <RankTable title="Referrers · 30 days" rows={site.referrers} />
               <SourceTable rows={site.sources} />

@@ -2,7 +2,13 @@ import "server-only";
 
 import { addDaysYmd, etToday } from "@/lib/dates";
 import { buildTrafficView, type TrafficView } from "@/lib/site-traffic/aggregate";
-import { DIMENSIONS, type TrafficDimension, type TrafficRow } from "@/lib/site-traffic/rows";
+import {
+  DIMENSIONS,
+  METRICS,
+  type TrafficDimension,
+  type TrafficMetric,
+  type TrafficRow,
+} from "@/lib/site-traffic/rows";
 import { isSiteId, type SiteId } from "@/lib/site-traffic/sites";
 import { createServiceRoleClient } from "@/lib/supabase/server";
 
@@ -72,11 +78,12 @@ async function loadTrafficRows(since: string): Promise<TrafficRow[]> {
     for (const row of page) {
       const site = String(row.site);
       const dimension = asDimension(row.dimension);
-      if (!isSiteId(site) || !dimension) continue;
+      const metric = asMetric(row.metric);
+      if (!isSiteId(site) || !dimension || !metric) continue;
       rows.push({
         day: String(row.day).slice(0, 10),
         site,
-        metric: row.metric === "pageviews" ? "pageviews" : "visitors",
+        metric,
         dimension,
         key: String(row.key ?? ""),
         value: Number(row.value) || 0,
@@ -89,6 +96,10 @@ async function loadTrafficRows(since: string): Promise<TrafficRow[]> {
 
 function asDimension(value: unknown): TrafficDimension | null {
   return DIMENSIONS.find((dimension) => dimension === value) ?? null;
+}
+
+function asMetric(value: unknown): TrafficMetric | null {
+  return METRICS.find((metric) => metric === value) ?? null;
 }
 
 export type { SiteId };

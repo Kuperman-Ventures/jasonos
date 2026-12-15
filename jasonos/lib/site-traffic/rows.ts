@@ -13,7 +13,12 @@ export const PAIR_SEP = " :: ";
 export const TOTAL_KEY = "total";
 export const DIRECT_KEY = "(direct)";
 
-export const METRICS = ["visitors", "pageviews"] as const;
+export const METRICS = [
+  "visitors",
+  "pageviews",
+  "newsletter_signups",
+  "worksheet_downloads",
+] as const;
 export type TrafficMetric = (typeof METRICS)[number];
 
 export const DIMENSIONS = [
