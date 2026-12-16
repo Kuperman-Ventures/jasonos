@@ -1,8 +1,21 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { siteFaviconCropsTop, siteFaviconUrl } from "./sites.ts";
 import { trafficPanelSteps, trafficSyncPatches } from "./sync-panel.ts";
 
 describe("traffic rows in the sync panel", () => {
+  it("uses each site's own icon instead of Google's cache", () => {
+    assert.equal(
+      siteFaviconUrl("collegedashboard.co"),
+      "https://collegedashboard.co/icon.png"
+    );
+    assert.match(siteFaviconUrl("www.refactorsprint.com"), /refaclogo\.png$/);
+    assert.equal(siteFaviconUrl("agencytoolbox.ai").includes("google.com"), false);
+    assert.match(siteFaviconUrl("kupermanadvisors.com"), /ka-mark-favicon-180\.png$/);
+    assert.equal(siteFaviconCropsTop("www.refactorsprint.com"), true);
+    assert.equal(siteFaviconCropsTop("collegedashboard.co"), false);
+  });
+
   it("lists each site plus Lossless and Apollo", () => {
     const labels = trafficPanelSteps().map((step) => step.label);
     assert.deepEqual(labels, [
