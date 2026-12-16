@@ -75,25 +75,20 @@ export const TRAFFIC_SITES: TrafficSite[] = [
   },
 ];
 
-/** The icon each site actually publishes. Google's favicon cache is stale or blank for several of these. */
+/** Icons served by JasonOS. Google's cache, and some of the live favicon files, were the wrong picture. */
 const SITE_FAVICONS: Record<string, string> = {
-  "kupermanadvisors.com": "https://kupermanadvisors.com/brand/ka-mark-favicon-180.png",
-  "theaiarchitectbook.com": "https://theaiarchitectbook.com/book/robot/robot-icon-180.png",
-  "refactorsprint.com": "https://www.refactorsprint.com/refaclogo.png",
-  "agencytoolbox.ai": "https://www.agencytoolbox.ai/agencytoolbox-icon-180.png",
-  "collegedashboard.co": "https://collegedashboard.co/icon.png",
-  "beehiiv.com": "https://beehiiv-marketing-images.s3.amazonaws.com/Redesign2023/favicon.png",
-  "apollo.io": "https://www.apollo.io/apple-icon.png",
+  "kupermanadvisors.com": "/traffic-marks/ka.png",
+  "theaiarchitectbook.com": "/traffic-marks/book.png",
+  "refactorsprint.com": "/traffic-marks/refactor.png",
+  "agencytoolbox.ai": "/traffic-marks/toolbox.png",
+  "collegedashboard.co": "/traffic-marks/college.png",
+  "beehiiv.com": "/traffic-marks/beehiiv.png",
+  "apollo.io": "/traffic-marks/apollo.png",
 };
 
 export function siteFaviconUrl(host: string): string {
   const key = host.replace(/^www\./, "").toLowerCase();
   return SITE_FAVICONS[key] ?? `https://${key}/favicon.ico`;
-}
-
-/** Refactor Sprint publishes one tall wordmark. Show the arrow at the top, not the words. */
-export function siteFaviconCropsTop(host: string): boolean {
-  return host.replace(/^www\./, "").toLowerCase() === "refactorsprint.com";
 }
 
 export function collectedSites(): Array<TrafficSite & { projectId: string }> {

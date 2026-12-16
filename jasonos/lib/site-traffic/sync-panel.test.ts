@@ -1,19 +1,14 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { siteFaviconCropsTop, siteFaviconUrl } from "./sites.ts";
+import { siteFaviconUrl } from "./sites.ts";
 import { trafficPanelSteps, trafficSyncPatches } from "./sync-panel.ts";
 
 describe("traffic rows in the sync panel", () => {
   it("uses each site's own icon instead of Google's cache", () => {
-    assert.equal(
-      siteFaviconUrl("collegedashboard.co"),
-      "https://collegedashboard.co/icon.png"
-    );
-    assert.match(siteFaviconUrl("www.refactorsprint.com"), /refaclogo\.png$/);
-    assert.equal(siteFaviconUrl("agencytoolbox.ai").includes("google.com"), false);
-    assert.match(siteFaviconUrl("kupermanadvisors.com"), /ka-mark-favicon-180\.png$/);
-    assert.equal(siteFaviconCropsTop("www.refactorsprint.com"), true);
-    assert.equal(siteFaviconCropsTop("collegedashboard.co"), false);
+    assert.equal(siteFaviconUrl("collegedashboard.co"), "/traffic-marks/college.png");
+    assert.equal(siteFaviconUrl("www.refactorsprint.com"), "/traffic-marks/refactor.png");
+    assert.equal(siteFaviconUrl("agencytoolbox.ai"), "/traffic-marks/toolbox.png");
+    assert.equal(siteFaviconUrl("kupermanadvisors.com"), "/traffic-marks/ka.png");
   });
 
   it("lists each site plus Lossless and Apollo", () => {
@@ -59,7 +54,14 @@ describe("traffic rows in the sync panel", () => {
           { source: "beehiiv", ok: true, note: "Beehiiv does not return the day someone unsubscribed, so that column is empty." },
           { source: "apollo", ok: true, upserted: 0 },
         ],
-        sites: [{ site: "ka", ok: true, rows: 12 }],
+        sites: [
+          {
+            site: "ka",
+            ok: true,
+            rows: 12,
+            warning: "UTM dimensions are not included in this Vercel Web Analytics plan.",
+          },
+        ],
       },
       true
     );
