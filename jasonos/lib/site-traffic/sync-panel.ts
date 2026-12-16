@@ -50,7 +50,7 @@ export function trafficPanelSteps(): Array<{ id: string; label: string; detail: 
     {
       id: "traffic:apollo",
       label: "Apollo",
-      detail: "Companies that visited",
+      detail: "Website watch list",
       host: "apollo.io",
     },
   ];
@@ -105,6 +105,9 @@ function sourcePatch(
   }
   if (source.error || source.ok === false) {
     return { id, status: "failed", resultText: shortTrafficError(source.error || "Failed") };
+  }
+  if (id === "traffic:apollo" && source.note) {
+    return { id, status: "done", resultText: shortTrafficError(source.note) };
   }
   return {
     id,

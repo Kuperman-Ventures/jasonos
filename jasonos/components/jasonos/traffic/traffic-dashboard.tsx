@@ -25,18 +25,34 @@ const LOOK: Record<SiteId, { color: string; tint: string; mark: string }> = {
   college: { color: "#d6006c", tint: "#fff1f4", mark: "CD" },
 };
 
-export function TrafficDashboard({ view }: { view: TrafficView }) {
+export type TrafficProspect = {
+  companyName: string;
+  domain: string;
+  pagesViewed: number | null;
+  topPaths: { path: string; visits: number }[];
+};
+
+export function TrafficDashboard({
+  view,
+  prospects = [],
+}: {
+  view: TrafficView;
+  prospects?: TrafficProspect[];
+}) {
   if (view.empty) {
     return (
-      <Card>
-        <CardContent>
-          <p className="py-8 text-center text-sm text-muted-foreground">
-            <Link href="/settings/connections" className="underline">
-              {TRAFFIC_EMPTY_MESSAGE}
-            </Link>
-          </p>
-        </CardContent>
-      </Card>
+      <div className="space-y-6">
+        <Card>
+          <CardContent>
+            <p className="py-8 text-center text-sm text-muted-foreground">
+              <Link href="/settings/connections" className="underline">
+                {TRAFFIC_EMPTY_MESSAGE}
+              </Link>
+            </p>
+          </CardContent>
+        </Card>
+        <ProspectsCard prospects={prospects} />
+      </div>
     );
   }
 
@@ -179,7 +195,50 @@ export function TrafficDashboard({ view }: { view: TrafficView }) {
           );
         })}
       </div>
+      <ProspectsCard prospects={prospects} />
     </div>
+  );
+}
+
+function ProspectsCard({ prospects }: { prospects: TrafficProspect[] }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Prospects seen on the site, 7 days</CardTitle>
+        <CardDescription>
+          Checks the accounts on my Apollo Website watch list and active sequences. Companies not
+          on those lists are not shown.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        {prospects.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            None of those accounts visited in the last 7 days.
+          </p>
+        ) : (
+          <table className="w-full text-sm">
+            <tbody>
+              {prospects.map((company) => (
+                <tr key={company.domain} className="border-b border-border/40 last:border-0">
+                  <td className="py-2 pr-3 align-top">
+                    <div className="font-medium">{company.companyName}</div>
+                    <div className="text-xs text-muted-foreground">{company.domain}</div>
+                    {company.topPaths.length ? (
+                      <div className="mt-1 text-xs text-muted-foreground">
+                        {company.topPaths.map((item) => item.path).join(", ")}
+                      </div>
+                    ) : null}
+                  </td>
+                  <td className="py-2 text-right align-top tabular-nums">
+                    {company.pagesViewed == null ? "—" : formatCount(company.pagesViewed)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
