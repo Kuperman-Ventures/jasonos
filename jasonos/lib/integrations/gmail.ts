@@ -29,6 +29,7 @@ import {
   isCalendarProxyAddress,
 } from "@/lib/outreach/mail-noise";
 import { GMAIL_EXCLUDE_DRAFTS_QUERY, shouldCountGmailMessageForTouch } from "@/lib/integrations/gmail-labels";
+import { collectGmailThreadPages } from "@/lib/integrations/gmail-thread-pages";
 import {
   buildHtmlRawMessage,
   buildPlainTextRawMessage,
@@ -160,6 +161,7 @@ interface GmailListResp {
 }
 interface GmailThreadsListResp {
   threads?: GmailThread[];
+  nextPageToken?: string;
 }
 interface GmailMsgResp {
   id: string;
@@ -721,28 +723,61 @@ export async function getGmailMessagesFull(
   return detailed.map(mapGmailMessage);
 }
 
+/** Sent-mail sync reads this many Gmail pages. 100 threads a page covers a busy 90-day window. */
+export const GMAIL_SENT_SEARCH_PAGES = 20;
+
 export async function searchGmailThreads({
   query,
   pageSize = 5,
+  maxPages = 1,
   accessToken,
 }: {
   query: string;
   pageSize?: number;
+  /** 1 keeps the old one-page search. Sync passes a higher cap and reads every page. */
+  maxPages?: number;
   accessToken?: string;
 }): Promise<GmailThread[]> {
+  const found = await searchGmailThreadPages({
+    query,
+    pageSize,
+    maxPages,
+    accessToken,
+  });
+  return found.threads;
+}
+
+export async function searchGmailThreadPages({
+  query,
+  pageSize = 5,
+  maxPages = 1,
+  accessToken,
+}: {
+  query: string;
+  pageSize?: number;
+  maxPages?: number;
+  accessToken?: string;
+}): Promise<{ threads: GmailThread[]; truncated: boolean }> {
   const access = await getAccessToken(accessToken);
-  if (!access) return [];
+  if (!access) return { threads: [], truncated: false };
 
   try {
     const q = encodeURIComponent(query);
-    const list = await gmailFetch<GmailThreadsListResp>(
-      `/users/me/threads?maxResults=${pageSize}&q=${q}`,
-      access
-    );
-    return list.threads ?? [];
+    return await collectGmailThreadPages<GmailThread>({
+      maxPages,
+      fetchPage: (pageToken) => {
+        const page = pageToken
+          ? `&pageToken=${encodeURIComponent(pageToken)}`
+          : "";
+        return gmailFetch<GmailThreadsListResp>(
+          `/users/me/threads?maxResults=${pageSize}&q=${q}${page}`,
+          access
+        );
+      },
+    });
   } catch (err) {
     console.error("[gmail] thread search failed:", err);
-    return [];
+    return { threads: [], truncated: false };
   }
 }
 
