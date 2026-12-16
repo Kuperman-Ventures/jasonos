@@ -169,7 +169,7 @@ async function syncApollo(today: string): Promise<SourceSyncResult> {
     }
     const collected = await collectWatchAccounts(apiKey);
     if (collected.error) {
-      return { source: "apollo", ok: false, upserted: 0, error: collected.error };
+      return finishApollo({ source: "apollo", ok: false, upserted: 0, error: collected.error });
     }
     await replaceWatchAccounts(collected.accounts);
     const due = await watchAccountsDue(today);
@@ -206,7 +206,7 @@ async function syncApollo(today: string): Promise<SourceSyncResult> {
       if (verdict.kind === "stop") {
         if (checked.length) await markWatchChecked(checked, today);
         if (hits.length) await upsertVisitorCompanies(hits);
-        return { source: "apollo", ok: false, upserted: hits.length, error: verdict.message };
+        return finishApollo({ source: "apollo", ok: false, upserted: hits.length, error: verdict.message });
       }
       if (verdict.kind === "error") {
         warnOnce(logged, verdict.message);
@@ -225,15 +225,25 @@ async function syncApollo(today: string): Promise<SourceSyncResult> {
         ? `${listSize} already checked`
         : `${checked.length} checked, ${upserted} visited`;
     console.info("[site-traffic] apollo", note);
-    return { source: "apollo", ok: true, upserted, note };
+    return finishApollo({ source: "apollo", ok: true, upserted, note });
   } catch (error) {
-    return {
+    return finishApollo({
       source: "apollo",
       ok: false,
       upserted: 0,
       error: error instanceof Error ? error.message : String(error),
-    };
+    });
   }
+}
+
+async function finishApollo(result: SourceSyncResult): Promise<SourceSyncResult> {
+  try {
+    const { maintainApolloWatch } = await import("@/lib/apollo-watch");
+    await maintainApolloWatch();
+  } catch (error) {
+    console.warn("[apollo-watch]", error instanceof Error ? error.message : String(error));
+  }
+  return result;
 }
 
 function warnOnce(seen: Set<string>, message: string): void {

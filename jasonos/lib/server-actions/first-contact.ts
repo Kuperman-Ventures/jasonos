@@ -223,6 +223,15 @@ export async function advanceFirstContactStage(input: {
 
   if (error) return { ok: false, error: error.message };
 
+  if (input.newStage === "closed_no_response") {
+    try {
+      const { unwatchContact } = await import("@/lib/apollo-watch");
+      await unwatchContact(input.contactId, "marked closed");
+    } catch (watchError) {
+      console.error("[apollo-watch]", watchError instanceof Error ? watchError.message : String(watchError));
+    }
+  }
+
   await sb.from("runner_artifacts").insert({
     runner_id: "first_contact",
     task_id: input.contactId,
