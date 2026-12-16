@@ -28,14 +28,16 @@ async function handle(request: Request) {
   }
 
   const result = await syncSiteTraffic();
+  for (const source of result.sources) {
+    if (source.error) console.error(`[site-traffic] ${source.source}: ${source.error}`);
+  }
   try {
     revalidatePath("/traffic");
   } catch {
     // Next only has a static generation store during a real request.
   }
-  const status = result.error && result.sites.length === 0 ? 503 : 200;
   return NextResponse.json(result, {
-    status,
+    status: 200,
     headers: { "Cache-Control": "no-store" },
   });
 }

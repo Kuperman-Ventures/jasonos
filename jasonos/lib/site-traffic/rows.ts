@@ -18,6 +18,10 @@ export const METRICS = [
   "pageviews",
   "newsletter_signups",
   "worksheet_downloads",
+  "cta_click",
+  "newsletter_signup_success",
+  "worksheet_download",
+  "inquiry",
 ] as const;
 export type TrafficMetric = (typeof METRICS)[number];
 
@@ -28,6 +32,9 @@ export const DIMENSIONS = [
   "utm_medium",
   "utm_campaign",
   "route",
+  "label",
+  "page",
+  "file",
 ] as const;
 export type TrafficDimension = (typeof DIMENSIONS)[number];
 

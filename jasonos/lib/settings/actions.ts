@@ -3,6 +3,7 @@ import "server-only";
 import { z } from "zod";
 import { requireJasonosUser } from "@/lib/auth/require";
 import { hashMcpToken } from "@/lib/mcp/auth";
+import { resolveStoredApiKey } from "@/lib/integrations/stored-api-key";
 import { createPublicServiceRoleClient } from "@/lib/supabase/server";
 import { getGoogleConnectionStatus } from "@/lib/integrations/google-tokens";
 import {
@@ -265,7 +266,9 @@ export async function testServiceConnection(
     serviceName !== "firecrawl" &&
     serviceName !== "granola" &&
     serviceName !== "leaddelta" &&
-    serviceName !== "prioritize"
+    serviceName !== "prioritize" &&
+    serviceName !== "beehiiv" &&
+    serviceName !== "apollo"
   ) {
     return { success: false, message: "API key is required.", health_status: "down" };
   }
@@ -566,6 +569,107 @@ export async function testServiceConnection(
     }
   }
 
+  if (serviceName === "beehiiv") {
+    const pasted = stringCredential(credentials.api_key);
+    const beehiivKey =
+      pasted || (await resolveStoredApiKey("beehiiv", "BEEHIIV_API_KEY")) || undefined;
+    if (!beehiivKey) {
+      return {
+        success: false,
+        message:
+          "Paste a beehiiv API key from app.beehiiv.com → Settings → Workspace → API.",
+        health_status: "down",
+      };
+    }
+    try {
+      const { BEEHIIV_PUBLICATION_ID } = await import("@/lib/site-traffic/newsletter");
+      const res = await fetch(
+        `https://api.beehiiv.com/v2/publications/${BEEHIIV_PUBLICATION_ID}`,
+        {
+          headers: { Authorization: `Bearer ${beehiivKey}`, Accept: "application/json" },
+          cache: "no-store",
+        }
+      );
+      if (res.status === 401 || res.status === 403) {
+        return {
+          success: false,
+          message: "beehiiv rejected the API key. Create a new one and paste it here.",
+          health_status: "down",
+        };
+      }
+      if (!res.ok) {
+        return {
+          success: false,
+          message: `beehiiv returned ${res.status}.`,
+          health_status: "down",
+        };
+      }
+      const json = (await res.json()) as { data?: { name?: string } };
+      const name = json.data?.name;
+      return {
+        success: true,
+        message: name ? `beehiiv is connected to ${name}.` : "beehiiv API key verified.",
+        account_name: name,
+        health_status: "healthy",
+      };
+    } catch (error) {
+      return failed(error, "beehiiv verification failed.");
+    }
+  }
+
+  if (serviceName === "apollo") {
+    const pasted = stringCredential(credentials.api_key);
+    const apolloKey =
+      pasted || (await resolveStoredApiKey("apollo", "APOLLO_API_KEY")) || undefined;
+    if (!apolloKey) {
+      return {
+        success: false,
+        message: "Paste an Apollo API key from Apollo → Settings → Integrations → API.",
+        health_status: "down",
+      };
+    }
+    try {
+      const res = await fetch("https://api.apollo.io/api/v1/auth/health", {
+        headers: {
+          "Content-Type": "application/json",
+          "Cache-Control": "no-cache",
+          "x-api-key": apolloKey,
+        },
+        cache: "no-store",
+      });
+      if (res.status === 401 || res.status === 403) {
+        return {
+          success: false,
+          message: "Apollo rejected the API key. Create a new one and paste it here.",
+          health_status: "down",
+        };
+      }
+      if (!res.ok) {
+        return {
+          success: false,
+          message: `Apollo returned ${res.status}.`,
+          health_status: "down",
+        };
+      }
+      const json = (await res.json()) as { healthy?: boolean; is_logged_in?: boolean };
+      if (json.healthy !== true || json.is_logged_in !== true) {
+        return {
+          success: false,
+          message: "Apollo did not accept the API key. Check for extra spaces and paste it again.",
+          health_status: "down",
+        };
+      }
+      return {
+        success: true,
+        message:
+          "Apollo API key verified. Apollo still cannot list the companies that visited the site.",
+        health_status: "healthy",
+      };
+    } catch (error) {
+      return failed(error, "Apollo verification failed.");
+    }
+  }
+
   if (serviceName === "instantly") {
     if (!key) {
       return { success: false, message: "API key is required.", health_status: "down" };
@@ -723,7 +827,9 @@ export async function saveServiceConnection(input: z.infer<typeof SaveConnection
     service.name === "granola" ||
     service.name === "leaddelta" ||
     service.name === "icloud_calendar" ||
-    service.name === "prioritize"
+    service.name === "prioritize" ||
+    service.name === "beehiiv" ||
+    service.name === "apollo"
   ) {
     const { data: existing } = await supabase
       .from("service_connections")
@@ -1108,7 +1214,13 @@ function sanitizeConfig(credentials: Record<string, string | number | boolean>, 
     if (token) out.access_token_hash = hashMcpToken(token);
     return out;
   }
-  if (serviceName === "firecrawl" || serviceName === "granola" || serviceName === "leaddelta") {
+  if (
+    serviceName === "firecrawl" ||
+    serviceName === "granola" ||
+    serviceName === "leaddelta" ||
+    serviceName === "beehiiv" ||
+    serviceName === "apollo"
+  ) {
     const out: Record<string, string> = {};
     const token = stringCredential(credentials.api_key);
     if (token) out.access_token = token;

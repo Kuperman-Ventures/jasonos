@@ -45,6 +45,14 @@ export function isWorksheetDownload(event: RequestEvent): boolean {
   return path.startsWith("/downloads/") && path.toLowerCase().endsWith(".pdf");
 }
 
+export function isInquiry(event: RequestEvent): boolean {
+  return (
+    event.requestMethod === "POST" &&
+    event.httpStatus === 200 &&
+    pathOnly(event.requestPath ?? "") === "/api/contact"
+  );
+}
+
 /**
  * Daily totals for the two marketing sites. Days with no matching requests
  * are stored as zero so the prior week can show a real comparison.
@@ -56,6 +64,7 @@ export function conversionRows(events: RequestEvent[], today: string): TrafficRo
     for (const site of ["ka", "book"] as const) {
       counts.set(id(day, site, "newsletter_signups"), 0);
       counts.set(id(day, site, "worksheet_downloads"), 0);
+      counts.set(id(day, site, "inquiry"), 0);
     }
   }
   for (const event of events) {
@@ -67,7 +76,9 @@ export function conversionRows(events: RequestEvent[], today: string): TrafficRo
       ? "newsletter_signups"
       : isWorksheetDownload(event)
         ? "worksheet_downloads"
-        : null;
+        : isInquiry(event)
+          ? "inquiry"
+          : null;
     if (!metric) continue;
     const key = id(day, site, metric);
     counts.set(key, (counts.get(key) ?? 0) + 1);
@@ -102,11 +113,12 @@ export async function fetchConversionRows(today: string): Promise<{
   const start = easternDayBounds(days[0]).start.toISOString();
   const end = easternDayBounds(days[days.length - 1]).end.toISOString();
   try {
-    const [signups, downloads] = await Promise.all([
+    const [signups, downloads, inquiries] = await Promise.all([
       queryRequests(token, start, end, 'requestPath:"/api/newsletter" AND requestMethod:POST AND httpStatus:200'),
       queryRequests(token, start, end, "requestPath:*pdf* AND requestMethod:GET AND httpStatus:200"),
+      queryRequests(token, start, end, 'requestPath:"/api/contact" AND requestMethod:POST AND httpStatus:200'),
     ]);
-    return { rows: conversionRows([...signups, ...downloads], today) };
+    return { rows: conversionRows([...signups, ...downloads, ...inquiries], today) };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return {

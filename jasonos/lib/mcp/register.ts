@@ -969,7 +969,7 @@ export function registerJasonosTools(server: McpServer) {
     {
       title: "Site traffic",
       description:
-        "Visitors and pageviews for Kuperman Advisors, The AI Architect Book, and Refactor Sprint, plus top referrers, UTM sources, and pages. Kuperman Advisors and the book also include newsletter signups and worksheet downloads for the last 7 days versus the prior 7. Same numbers as CoSA → Traffic Dashboard. days is the window for the lists and chart (default 30).",
+        "Traffic and outcomes for Kuperman Advisors, The AI Architect Book, and Refactor Sprint. Includes visitors, pageviews, referrers, custom events (cta_click, newsletter_signup_success, worksheet_download), contact-form inquiries, the Lossless subscriber totals and issues, and Apollo visitor companies when that list exists. days is the window for the lists and chart (default 30).",
       inputSchema: z.object({
         site: z
           .enum(["ka", "book", "refactor"])
@@ -981,9 +981,16 @@ export function registerJasonosTools(server: McpServer) {
     },
     async (args) =>
       runTool(async () => {
-        const { getSiteTrafficView } = await import("@/lib/site-traffic/store");
-        const view = await getSiteTrafficView({ site: args.site, days: args.days });
-        return { ok: true, ...view };
+        const { addDaysYmd, etToday } = await import("@/lib/dates");
+        const { getSiteTrafficView, loadOutcomeTables } = await import("@/lib/site-traffic/store");
+        const today = etToday();
+        const days = args.days ?? 30;
+        const since = addDaysYmd(today, -(Math.min(90, Math.max(1, days)) - 1));
+        const [view, outcomes] = await Promise.all([
+          getSiteTrafficView({ site: args.site, days: args.days, today }),
+          loadOutcomeTables(since),
+        ]);
+        return { ok: true, ...view, ...outcomes };
       })
   );
 
