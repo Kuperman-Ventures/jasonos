@@ -73,3 +73,25 @@ describe("comparePeople last touch", () => {
     assert.equal(list[0]?.name, "Ann");
   });
 });
+
+describe("comparePeople last touch oldest", () => {
+  it("puts the oldest last touch first", () => {
+    const older = person("Ann", { last_touch_date: "2026-09-08" });
+    const newer = person("Zoe", { last_touch_date: "2026-12-16" });
+    const list = [newer, older].sort((a, b) =>
+      comparePeople(a, b, "last_touch_oldest")
+    );
+    assert.equal(list[0]?.name, "Ann");
+    assert.equal(list[1]?.name, "Zoe");
+  });
+
+  it("still puts people with no last touch last", () => {
+    const touched = person("Dan", { last_touch_date: "2026-11-02" });
+    const untouched = person("Ann", { last_touch_date: null });
+    const list = [untouched, touched].sort((a, b) =>
+      comparePeople(a, b, "last_touch_oldest")
+    );
+    assert.equal(list[0]?.name, "Dan");
+    assert.equal(list[1]?.name, "Ann");
+  });
+});

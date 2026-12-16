@@ -3,7 +3,8 @@ export type PeopleSortKey =
   | "closeness"
   | "name"
   | "added"
-  | "last_touch";
+  | "last_touch"
+  | "last_touch_oldest";
 
 export const PEOPLE_SORT_OPTIONS: { value: PeopleSortKey; label: string }[] = [
   { value: "relevance", label: "Relevance (A→C)" },
@@ -11,6 +12,7 @@ export const PEOPLE_SORT_OPTIONS: { value: PeopleSortKey; label: string }[] = [
   { value: "name", label: "Name (A→Z)" },
   { value: "added", label: "Most recently added" },
   { value: "last_touch", label: "Last touch (newest first)" },
+  { value: "last_touch_oldest", label: "Last touch (oldest first)" },
 ];
 
 type SortablePerson = {
@@ -43,13 +45,15 @@ export function comparePeople(
     if (!bc) return -1;
     return bc.localeCompare(ac) || a.name.localeCompare(b.name);
   }
-  if (sort === "last_touch") {
+  if (sort === "last_touch" || sort === "last_touch_oldest") {
     const at = a.last_touch_date ?? "";
     const bt = b.last_touch_date ?? "";
     if (!at && !bt) return a.name.localeCompare(b.name);
     if (!at) return 1;
     if (!bt) return -1;
-    return bt.localeCompare(at) || a.name.localeCompare(b.name);
+    const byDate =
+      sort === "last_touch" ? bt.localeCompare(at) : at.localeCompare(bt);
+    return byDate || a.name.localeCompare(b.name);
   }
   const at = tierRank(a.relevance_tier);
   const bt = tierRank(b.relevance_tier);
