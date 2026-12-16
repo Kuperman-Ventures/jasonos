@@ -136,6 +136,33 @@ export type VisitorCompanyRecord = {
   apolloAccountId: string | null;
 };
 
+export async function upsertVisitorCompanies(rows: VisitorCompanyRecord[]): Promise<number> {
+  if (!rows.length) return 0;
+  const sb = createServiceRoleClient();
+  const fetchedAt = new Date().toISOString();
+  let written = 0;
+  for (let i = 0; i < rows.length; i += 200) {
+    const chunk = rows.slice(i, i + 200).map((row) => ({
+      day: row.day,
+      company_name: row.companyName,
+      domain: row.domain,
+      industry: row.industry,
+      employee_count: row.employeeCount,
+      pages_viewed: row.pagesViewed,
+      first_seen: row.firstSeen,
+      last_seen: row.lastSeen,
+      apollo_account_id: row.apolloAccountId,
+      fetched_at: fetchedAt,
+    }));
+    const { error } = await sb
+      .from("site_visitor_companies")
+      .upsert(chunk, { onConflict: "day,domain" });
+    if (error) throw new Error(error.message);
+    written += chunk.length;
+  }
+  return written;
+}
+
 export async function upsertNewsletterDays(rows: NewsletterDayRecord[]): Promise<number> {
   if (!rows.length) return 0;
   const sb = createServiceRoleClient();

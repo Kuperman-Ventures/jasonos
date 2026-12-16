@@ -12,15 +12,15 @@ import { VERCEL_ANALYTICS_TEAM_ID } from "@/lib/site-traffic/sites";
 
 export type { AnalyticsDimension, AnalyticsQuery, VisitAggregateRow, VisitTotals } from "@/lib/site-traffic/query";
 
-export function analyticsToken(): string | null {
-  const token = process.env.VERCEL_ANALYTICS_TOKEN?.trim();
-  return token || null;
+export async function analyticsToken(): Promise<string | null> {
+  const { resolveStoredApiKey } = await import("@/lib/integrations/stored-api-key");
+  return resolveStoredApiKey("vercel_analytics", "VERCEL_ANALYTICS_TOKEN");
 }
 
 async function vercelGet(url: string): Promise<unknown> {
-  const token = analyticsToken();
+  const token = await analyticsToken();
   if (!token) {
-    throw new Error("VERCEL_ANALYTICS_TOKEN is not set");
+    throw new Error("Paste the Vercel Web Analytics token in Settings.");
   }
   const response = await fetch(url, {
     headers: { Authorization: `Bearer ${token}` },

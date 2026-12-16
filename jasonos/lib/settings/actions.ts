@@ -268,7 +268,8 @@ export async function testServiceConnection(
     serviceName !== "leaddelta" &&
     serviceName !== "prioritize" &&
     serviceName !== "beehiiv" &&
-    serviceName !== "apollo"
+    serviceName !== "apollo" &&
+    serviceName !== "vercel_analytics"
   ) {
     return { success: false, message: "API key is required.", health_status: "down" };
   }
@@ -670,6 +671,54 @@ export async function testServiceConnection(
     }
   }
 
+  if (serviceName === "vercel_analytics") {
+    const pasted = stringCredential(credentials.api_key);
+    const token =
+      pasted || (await resolveStoredApiKey("vercel_analytics", "VERCEL_ANALYTICS_TOKEN")) || undefined;
+    if (!token) {
+      return {
+        success: false,
+        message: "Paste the Vercel Web Analytics token in Settings.",
+        health_status: "down",
+      };
+    }
+    try {
+      const { TRAFFIC_SITES, VERCEL_ANALYTICS_TEAM_ID } = await import("@/lib/site-traffic/sites");
+      const site = TRAFFIC_SITES[0];
+      const params = new URLSearchParams({
+        teamId: VERCEL_ANALYTICS_TEAM_ID,
+        projectId: site.projectId,
+        since: "2026-12-15",
+        until: "2026-12-15",
+      });
+      const res = await fetch(
+        `https://api.vercel.com/v1/query/web-analytics/visits/count?${params.toString()}`,
+        { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" }
+      );
+      if (res.status === 401 || res.status === 403) {
+        return {
+          success: false,
+          message: "Vercel rejected the Web Analytics token. Create a Kuperman Ventures token and paste it here.",
+          health_status: "down",
+        };
+      }
+      if (!res.ok) {
+        return {
+          success: false,
+          message: `Vercel Web Analytics returned ${res.status}.`,
+          health_status: "down",
+        };
+      }
+      return {
+        success: true,
+        message: "Vercel Web Analytics token verified.",
+        health_status: "healthy",
+      };
+    } catch (error) {
+      return failed(error, "Vercel Web Analytics verification failed.");
+    }
+  }
+
   if (serviceName === "instantly") {
     if (!key) {
       return { success: false, message: "API key is required.", health_status: "down" };
@@ -829,7 +878,8 @@ export async function saveServiceConnection(input: z.infer<typeof SaveConnection
     service.name === "icloud_calendar" ||
     service.name === "prioritize" ||
     service.name === "beehiiv" ||
-    service.name === "apollo"
+    service.name === "apollo" ||
+    service.name === "vercel_analytics"
   ) {
     const { data: existing } = await supabase
       .from("service_connections")
@@ -1219,7 +1269,8 @@ function sanitizeConfig(credentials: Record<string, string | number | boolean>, 
     serviceName === "granola" ||
     serviceName === "leaddelta" ||
     serviceName === "beehiiv" ||
-    serviceName === "apollo"
+    serviceName === "apollo" ||
+    serviceName === "vercel_analytics"
   ) {
     const out: Record<string, string> = {};
     const token = stringCredential(credentials.api_key);

@@ -15,12 +15,6 @@ export type RequestEvent = {
   httpStatus?: number;
 };
 
-export function logsToken(): string | null {
-  const token =
-    process.env.VERCEL_ANALYTICS_TOKEN?.trim() || process.env.VERCEL_TOKEN?.trim();
-  return token || null;
-}
-
 export function siteForRequest(host: string, path: string): "ka" | "book" | null {
   const name = host.toLowerCase().replace(/^www\./, "");
   const clean = pathOnly(path);
@@ -98,15 +92,18 @@ export function conversionRows(events: RequestEvent[], today: string): TrafficRo
   return rows;
 }
 
-export async function fetchConversionRows(today: string): Promise<{
+export async function fetchConversionRows(
+  today: string,
+  token: string | null
+): Promise<{
   rows: TrafficRow[];
   warning?: string;
 }> {
-  const token = logsToken();
-  if (!token) {
+  const key = token?.trim();
+  if (!key) {
     return {
       rows: [],
-      warning: "Newsletter and worksheet counts need a Vercel token that can read request logs.",
+      warning: "Newsletter and worksheet counts need the Vercel Web Analytics token from Settings.",
     };
   }
   const days = recentDays(today, CONVERSION_DAYS);
@@ -114,9 +111,9 @@ export async function fetchConversionRows(today: string): Promise<{
   const end = easternDayBounds(days[days.length - 1]).end.toISOString();
   try {
     const [signups, downloads, inquiries] = await Promise.all([
-      queryRequests(token, start, end, 'requestPath:"/api/newsletter" AND requestMethod:POST AND httpStatus:200'),
-      queryRequests(token, start, end, "requestPath:*pdf* AND requestMethod:GET AND httpStatus:200"),
-      queryRequests(token, start, end, 'requestPath:"/api/contact" AND requestMethod:POST AND httpStatus:200'),
+      queryRequests(key, start, end, 'requestPath:"/api/newsletter" AND requestMethod:POST AND httpStatus:200'),
+      queryRequests(key, start, end, "requestPath:*pdf* AND requestMethod:GET AND httpStatus:200"),
+      queryRequests(key, start, end, 'requestPath:"/api/contact" AND requestMethod:POST AND httpStatus:200'),
     ]);
     return { rows: conversionRows([...signups, ...downloads, ...inquiries], today) };
   } catch (error) {

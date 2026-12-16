@@ -286,11 +286,10 @@ export const SERVICE_DEFINITIONS: ServiceDefinition[] = [
     setup: "API key from app.beehiiv.com → Settings → Workspace → API",
     logoDomain: "beehiiv.com",
     description:
-      "Lossless subscriber counts and issue stats for the Traffic Dashboard. Create a key at app.beehiiv.com/settings/workspace/api and paste it here. Settings is used first, then BEEHIIV_API_KEY.",
+      "Lossless subscriber counts and issue stats for the Traffic Dashboard. Create a key at app.beehiiv.com/settings/workspace/api and paste it here. The daily sync reads this Settings key.",
     features: ["Lossless list", "Issue stats", "Traffic Dashboard"],
     configurable: true,
     disconnectable: true,
-    envVars: ["BEEHIIV_API_KEY"],
     fields: [{ name: "api_key", label: "API Key", type: "password", required: true }],
   },
   {
@@ -300,12 +299,24 @@ export const SERVICE_DEFINITIONS: ServiceDefinition[] = [
     setup: "API key from Apollo → Settings → Integrations → API",
     logoDomain: "apollo.io",
     description:
-      "Saves the Apollo key used for website visitors. Paste it from Apollo → Settings → Integrations → API. Settings is used first, then APOLLO_API_KEY. Apollo can confirm the key works. Its API does not list the companies that visited the site, so that table stays empty.",
-    features: ["API key", "Website visitors"],
+      "Website visitors for the Traffic Dashboard. Paste the key from Apollo → Settings → Integrations → API. The daily sync reads this Settings key.",
+    features: ["Website visitors", "Traffic Dashboard"],
     configurable: true,
     disconnectable: true,
-    envVars: ["APOLLO_API_KEY"],
     fields: [{ name: "api_key", label: "API Key", type: "password", required: true }],
+  },
+  {
+    name: "vercel_analytics",
+    label: "Vercel Web Analytics",
+    connectionType: "api_key",
+    setup: "Token from Vercel → Account → Settings → Tokens, scoped to Kuperman Ventures",
+    logoDomain: "vercel.com",
+    description:
+      "Visitors, custom events, and request logs for the Traffic Dashboard. Paste a Kuperman Ventures token here. The daily sync reads this Settings key.",
+    features: ["Visitors", "Custom events", "Traffic Dashboard"],
+    configurable: true,
+    disconnectable: true,
+    fields: [{ name: "api_key", label: "Token", type: "password", required: true }],
   },
   {
     name: "prioritize",

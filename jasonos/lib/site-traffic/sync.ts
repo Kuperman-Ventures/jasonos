@@ -1,21 +1,20 @@
 import "server-only";
 
 import { etToday } from "@/lib/dates";
+import { fetchVisitorCompanies } from "@/lib/site-traffic/apollo";
 import { fetchConversionRows } from "@/lib/site-traffic/conversions";
 import { fetchEventRows } from "@/lib/site-traffic/events";
 import { resolveStoredApiKey } from "@/lib/integrations/stored-api-key";
 import { fetchNewsletter } from "@/lib/site-traffic/newsletter";
-import { aggregateVisits } from "@/lib/vercel-analytics";
+import { aggregateVisits, analyticsToken } from "@/lib/vercel-analytics";
 import { buildSyncRows, type SiteSyncResult } from "@/lib/site-traffic/rows";
 import {
   markGrantInUse,
   upsertNewsletterDays,
   upsertNewsletterIssues,
   upsertTrafficRows,
+  upsertVisitorCompanies,
 } from "@/lib/site-traffic/store";
-
-export const APOLLO_SKIP =
-  "Apollo's API can look up one company you already know. It does not list the companies that visited the site, so no visitor rows were pulled.";
 
 export type SourceName = "vercel" | "beehiiv" | "apollo";
 
@@ -39,12 +38,7 @@ export type SiteTrafficSyncResult = {
 export async function syncSiteTraffic(today = etToday()): Promise<SiteTrafficSyncResult> {
   const vercel = await syncVercel(today);
   const beehiiv = await syncBeehiiv(today);
-  const apollo: SourceSyncResult = {
-    source: "apollo",
-    ok: true,
-    upserted: 0,
-    skipped: APOLLO_SKIP,
-  };
+  const apollo = await syncApollo(today);
   const sources = [vercel, beehiiv, apollo];
   return {
     ok: sources.every((source) => source.ok),
@@ -57,19 +51,20 @@ export async function syncSiteTraffic(today = etToday()): Promise<SiteTrafficSyn
 async function syncVercel(
   today: string
 ): Promise<SourceSyncResult & { sites: SiteSyncResult[] }> {
-  if (!process.env.VERCEL_ANALYTICS_TOKEN?.trim()) {
+  const token = await analyticsToken();
+  if (!token) {
     return {
       source: "vercel",
       ok: false,
       upserted: 0,
       sites: [],
-      error: "VERCEL_ANALYTICS_TOKEN is not set",
+      error: "Paste the Vercel Web Analytics token in Settings.",
     };
   }
   try {
     const built = await buildSyncRows({ aggregateVisits }, today);
-    const conversions = await fetchConversionRows(today);
-    const events = await fetchEventRows(today);
+    const conversions = await fetchConversionRows(today, token);
+    const events = await fetchEventRows(today, token);
     const upserted = await upsertTrafficRows([
       ...built.rows,
       ...conversions.rows,
@@ -146,6 +141,35 @@ async function syncBeehiiv(today: string): Promise<SourceSyncResult> {
   } catch (error) {
     return {
       source: "beehiiv",
+      ok: false,
+      upserted: 0,
+      error: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+
+async function syncApollo(today: string): Promise<SourceSyncResult> {
+  try {
+    const apiKey = await resolveStoredApiKey("apollo", "APOLLO_API_KEY");
+    const fetched = await fetchVisitorCompanies(today, apiKey);
+    if (fetched.error) {
+      return { source: "apollo", ok: false, upserted: 0, error: fetched.error };
+    }
+    const upserted = await upsertVisitorCompanies(fetched.rows);
+    if (upserted > 0) {
+      try {
+        await markGrantInUse("apollo-website-visitors", today);
+      } catch (error) {
+        console.error(
+          "[site-traffic] apollo grant",
+          error instanceof Error ? error.message : String(error)
+        );
+      }
+    }
+    return { source: "apollo", ok: true, upserted };
+  } catch (error) {
+    return {
+      source: "apollo",
       ok: false,
       upserted: 0,
       error: error instanceof Error ? error.message : String(error),

@@ -112,7 +112,7 @@ export async function fetchNewsletter(
   error?: string;
   note?: string;
 }> {
-  const key = apiKey?.trim() || process.env.BEEHIIV_API_KEY?.trim();
+  const key = apiKey?.trim();
   if (!key) {
     return {
       days: [],
