@@ -1,10 +1,16 @@
-export type PeopleSortKey = "relevance" | "closeness" | "name" | "added";
+export type PeopleSortKey =
+  | "relevance"
+  | "closeness"
+  | "name"
+  | "added"
+  | "last_touch";
 
 export const PEOPLE_SORT_OPTIONS: { value: PeopleSortKey; label: string }[] = [
   { value: "relevance", label: "Relevance (A→C)" },
   { value: "closeness", label: "Closeness (1→3)" },
   { value: "name", label: "Name (A→Z)" },
   { value: "added", label: "Most recently added" },
+  { value: "last_touch", label: "Last touch (newest first)" },
 ];
 
 type SortablePerson = {
@@ -12,6 +18,7 @@ type SortablePerson = {
   relevance_tier: "A" | "B" | "C" | null;
   network_degree: 1 | 2 | 3 | null;
   created_at: string | null;
+  last_touch_date?: string | null;
 };
 
 function tierRank(t: SortablePerson["relevance_tier"]): number {
@@ -35,6 +42,14 @@ export function comparePeople(
     if (!ac) return 1;
     if (!bc) return -1;
     return bc.localeCompare(ac) || a.name.localeCompare(b.name);
+  }
+  if (sort === "last_touch") {
+    const at = a.last_touch_date ?? "";
+    const bt = b.last_touch_date ?? "";
+    if (!at && !bt) return a.name.localeCompare(b.name);
+    if (!at) return 1;
+    if (!bt) return -1;
+    return bt.localeCompare(at) || a.name.localeCompare(b.name);
   }
   const at = tierRank(a.relevance_tier);
   const bt = tierRank(b.relevance_tier);
