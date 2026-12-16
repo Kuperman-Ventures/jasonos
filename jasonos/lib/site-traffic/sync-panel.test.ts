@@ -70,6 +70,31 @@ describe("traffic rows in the sync panel", () => {
     assert.equal(patches.find((row) => row.id === "traffic:beehiiv")?.resultText, "0 rows");
   });
 
+  it("names a blocked Analytics read instead of a cut-off refusal", () => {
+    const patches = trafficSyncPatches(
+      {
+        sources: [
+          {
+            source: "ga",
+            ok: false,
+            error:
+              "Google Analytics Admin API is turned off for the JasonOS Google project. Turn it on, wait a few minutes, then run Sync now.",
+          },
+        ],
+        sites: [
+          {
+            site: "ka",
+            ok: false,
+            error:
+              "Google Analytics Admin API is turned off for the JasonOS Google project. Turn it on, wait a few minutes, then run Sync now.",
+          },
+        ],
+      },
+      true
+    );
+    assert.equal(patches.find((row) => row.id === "traffic:ka")?.resultText, "Turn on the Analytics APIs");
+  });
+
   it("shows how many watch accounts were checked", () => {
     const patches = trafficSyncPatches(
       {

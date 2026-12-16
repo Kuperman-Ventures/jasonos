@@ -276,6 +276,7 @@ export function SettingsClient({
       <MailAccountsCard
         accounts={settings.googleAccounts}
         outlook={settings.outlookAccount}
+        analytics={settings.analytics}
       />
 
       <LiveDataPreview billing={billing} onRefresh={() => window.location.reload()} />
@@ -416,9 +417,11 @@ export function SettingsClient({
 function MailAccountsCard({
   accounts,
   outlook,
+  analytics,
 }: {
   accounts: SettingsPayload["googleAccounts"];
   outlook: SettingsPayload["outlookAccount"];
+  analytics: SettingsPayload["analytics"];
 }) {
   const advisorsHealth = googleMailboxHealth({
     connected: accounts.advisorsConnected,
@@ -541,10 +544,41 @@ function MailAccountsCard({
           connectLabel="Connect Advisors Google"
           reconnectLabel="Reconnect Advisors Google"
         />
-        <p className="text-xs text-muted-foreground lg:col-span-3">
-          Reconnect Advisors Google and allow Google Analytics so the traffic dashboard can read
-          Kuperman Advisors and the book. Mail and calendar keep working if you skip that permission.
-        </p>
+        <div
+          className={cn(
+            "rounded-lg border px-3 py-3 lg:col-span-3",
+            analytics.ok ? "border-[var(--jos-line)]" : "border-[var(--jos-line)] bg-rung-2"
+          )}
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="text-sm font-medium">Google Analytics</div>
+            <Badge
+              variant="outline"
+              className={cn(
+                "border-[var(--jos-line)]",
+                analytics.ok ? "bg-rung-done" : "bg-rung-2"
+              )}
+            >
+              {analytics.ok ? "can read" : analytics.permission ? "permission allowed, read blocked" : "not allowed yet"}
+            </Badge>
+          </div>
+          <p className="mt-1 text-xs text-foreground/90">{analytics.message}</p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            A green Connected badge on Advisors Google only means mail and calendar are allowed.
+            The traffic dashboard also needs Google Analytics.
+          </p>
+          {analytics.links.length ? (
+            <ul className="mt-2 space-y-1 text-xs">
+              {analytics.links.map((link) => (
+                <li key={link.href}>
+                  <a href={link.href} className="underline" target="_blank" rel="noreferrer">
+                    {link.label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
         <MailAccountRow
           id="personal-gmail"
           label="Personal Gmail"

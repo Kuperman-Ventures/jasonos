@@ -4,6 +4,57 @@ import type { SiteId } from "@/lib/site-traffic/sites";
 export const GA_RECONNECT =
   "Reconnect Advisors Google in Settings and allow Google Analytics. The current sign-in can read mail and calendar, not the site properties.";
 
+export type AnalyticsAccess = {
+  ok: boolean;
+  permission: boolean;
+  message: string;
+  links: { label: string; href: string }[];
+};
+
+/** Turn a Google Analytics refusal into a sentence that says what to do. */
+export function analyticsErrorText(status: number, body: string): string {
+  const message = googleMessage(body);
+  if (/insufficient|ACCESS_TOKEN_SCOPE/i.test(body) || /insufficient/i.test(message)) {
+    return GA_RECONNECT;
+  }
+  if (/analyticsadmin\.googleapis\.com|Analytics Admin API/i.test(message)) {
+    return "Google Analytics Admin API is turned off for the JasonOS Google project. Turn it on, wait a few minutes, then run Sync now.";
+  }
+  if (/analyticsdata\.googleapis\.com|Analytics Data API/i.test(message)) {
+    return "Google Analytics Data API is turned off for the JasonOS Google project. Turn it on, wait a few minutes, then run Sync now.";
+  }
+  const detail = message.replace(/\s+/g, " ").trim();
+  return detail
+    ? `Google Analytics refused the Advisors Google sign-in (${status}). ${detail.slice(0, 220)}`
+    : `Google Analytics refused the Advisors Google sign-in (${status}).`;
+}
+
+export function analyticsEnableLinks(body: string): { label: string; href: string }[] {
+  const project = body.match(/project(?:=| )(\d+)/)?.[1];
+  if (!project) return [];
+  if (!/analyticsadmin|analyticsdata|Admin API|Data API/i.test(body)) return [];
+  return [
+    {
+      label: "Turn on the Analytics Admin API",
+      href: `https://console.developers.google.com/apis/api/analyticsadmin.googleapis.com/overview?project=${project}`,
+    },
+    {
+      label: "Turn on the Analytics Data API",
+      href: `https://console.developers.google.com/apis/api/analyticsdata.googleapis.com/overview?project=${project}`,
+    },
+  ];
+}
+
+function googleMessage(body: string): string {
+  try {
+    const parsed = JSON.parse(body) as { error?: { message?: string } };
+    if (parsed.error?.message) return parsed.error.message;
+  } catch {
+    // Google sometimes returns plain text.
+  }
+  return body;
+}
+
 export type GaReport = {
   dimensionHeaders?: Array<{ name?: string }>;
   metricHeaders?: Array<{ name?: string }>;

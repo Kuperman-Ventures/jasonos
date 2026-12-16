@@ -4,7 +4,9 @@ import { Banner } from "@/components/jasonos/brand/status";
 import { TrafficDashboard } from "@/components/jasonos/traffic/traffic-dashboard";
 import { addDaysYmd, etToday } from "@/lib/dates";
 import { loadWatchPanel, type WatchPanel } from "@/lib/apollo-watch";
-import { gaSyncSucceeded, getSiteTrafficView, loadSiteProspects, type SiteProspect } from "@/lib/site-traffic/store";
+import { checkAnalyticsAccess } from "@/lib/site-traffic/ga";
+import type { AnalyticsAccess } from "@/lib/site-traffic/ga-rows";
+import { getSiteTrafficView, loadSiteProspects, type SiteProspect } from "@/lib/site-traffic/store";
 
 export const metadata: Metadata = { title: "Traffic Dashboard | JasonOS" };
 export const dynamic = "force-dynamic";
@@ -15,7 +17,7 @@ export default async function TrafficPage() {
   let prospects: SiteProspect[] = [];
   let watch: WatchPanel | null = null;
   let watchError: string | null = null;
-  let gaReady = true;
+  let analytics: AnalyticsAccess | null = null;
   try {
     view = await getSiteTrafficView();
   } catch (caught) {
@@ -28,9 +30,14 @@ export default async function TrafficPage() {
     error = error ? `${error} ${message}` : message;
   }
   try {
-    gaReady = await gaSyncSucceeded();
-  } catch {
-    gaReady = false;
+    analytics = await checkAnalyticsAccess();
+  } catch (caught) {
+    analytics = {
+      ok: false,
+      permission: false,
+      message: caught instanceof Error ? caught.message : String(caught),
+      links: [],
+    };
   }
   try {
     watch = await loadWatchPanel();
@@ -46,10 +53,19 @@ export default async function TrafficPage() {
         description="Page views on Kuperman Advisors and the book, from Google Analytics. Visitors on Refactor Sprint, Agency ToolBox, and College Dashboard, from Vercel. Newsletter signups and worksheet downloads show on the first two."
       />
       {error ? <Banner rung={1}>Traffic could not be loaded: {error}</Banner> : null}
-      {!gaReady ? (
+      {analytics && !analytics.ok ? (
         <Banner rung={1}>
-          Kuperman Advisors and the book are read from Google Analytics. Reconnect Advisors Google in
-          Settings and allow Google Analytics, then run Sync now.
+          {analytics.message}
+          {analytics.links.length ? (
+            <>
+              {" "}
+              {analytics.links.map((link) => (
+                <a key={link.href} href={link.href} className="underline" target="_blank" rel="noreferrer">
+                  {link.label}
+                </a>
+              ))}
+            </>
+          ) : null}
         </Banner>
       ) : null}
       {watchError ? <Banner rung={1}>Apollo watch status could not be loaded: {watchError}</Banner> : null}
