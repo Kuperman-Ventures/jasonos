@@ -1,7 +1,12 @@
 import "server-only";
 
 import { etToday } from "@/lib/dates";
-import { fetchVisitorCompanies } from "@/lib/site-traffic/apollo";
+import {
+  collectWatchAccounts,
+  readVisitorVerdict,
+  VISITOR_DELAY_MS,
+  type VisitorCompanyRow,
+} from "@/lib/site-traffic/apollo";
 import { fetchConversionRows } from "@/lib/site-traffic/conversions";
 import { fetchEventRows } from "@/lib/site-traffic/events";
 import { resolveStoredApiKey } from "@/lib/integrations/stored-api-key";
@@ -10,10 +15,13 @@ import { aggregateVisits, analyticsToken } from "@/lib/vercel-analytics";
 import { buildSyncRows, type SiteSyncResult } from "@/lib/site-traffic/rows";
 import {
   markGrantInUse,
+  markWatchChecked,
+  replaceWatchAccounts,
   upsertNewsletterDays,
   upsertNewsletterIssues,
   upsertTrafficRows,
   upsertVisitorCompanies,
+  watchAccountsDue,
 } from "@/lib/site-traffic/store";
 
 export type SourceName = "vercel" | "beehiiv" | "apollo";
@@ -151,22 +159,73 @@ async function syncBeehiiv(today: string): Promise<SourceSyncResult> {
 async function syncApollo(today: string): Promise<SourceSyncResult> {
   try {
     const apiKey = await resolveStoredApiKey("apollo", "APOLLO_API_KEY");
-    const fetched = await fetchVisitorCompanies(today, apiKey);
-    if (fetched.error) {
-      return { source: "apollo", ok: false, upserted: 0, error: fetched.error };
+    if (!apiKey) {
+      return {
+        source: "apollo",
+        ok: false,
+        upserted: 0,
+        error: "Paste an Apollo API key in Settings.",
+      };
     }
-    const upserted = await upsertVisitorCompanies(fetched.rows);
-    if (upserted > 0) {
-      try {
-        await markGrantInUse("apollo-website-visitors", today);
-      } catch (error) {
-        console.error(
-          "[site-traffic] apollo grant",
-          error instanceof Error ? error.message : String(error)
-        );
+    const collected = await collectWatchAccounts(apiKey);
+    if (collected.error) {
+      return { source: "apollo", ok: false, upserted: 0, error: collected.error };
+    }
+    await replaceWatchAccounts(collected.accounts);
+    const due = await watchAccountsDue(today);
+    const hits: VisitorCompanyRow[] = [];
+    const checked: string[] = [];
+    const logged = new Set<string>();
+    let rateLimited = false;
+    for (let index = 0; index < due.length; index += 1) {
+      if (index > 0) await delay(VISITOR_DELAY_MS);
+      const account = due[index];
+      if (!account.organizationId) {
+        warnOnce(logged, "An Apollo account has no organization id, so it was skipped.");
+        checked.push(account.apolloAccountId);
+        continue;
       }
+      const verdict = await readVisitorVerdict(
+        apiKey,
+        {
+          apolloAccountId: account.apolloAccountId,
+          organizationId: account.organizationId,
+          name: account.name,
+          domain: account.domain,
+          industry: account.industry,
+          employeeCount: account.employeeCount,
+          labels: account.labels,
+        },
+        today
+      );
+      if (verdict.kind === "stop" && /rate limit/i.test(verdict.message)) {
+        console.warn("[site-traffic] apollo", verdict.message);
+        rateLimited = true;
+        break;
+      }
+      if (verdict.kind === "stop") {
+        if (checked.length) await markWatchChecked(checked, today);
+        if (hits.length) await upsertVisitorCompanies(hits);
+        return { source: "apollo", ok: false, upserted: hits.length, error: verdict.message };
+      }
+      if (verdict.kind === "error") {
+        warnOnce(logged, verdict.message);
+      } else if (verdict.kind === "hit") {
+        hits.push(verdict.row);
+      }
+      checked.push(account.apolloAccountId);
     }
-    return { source: "apollo", ok: true, upserted };
+    if (checked.length) await markWatchChecked(checked, today);
+    const upserted = hits.length ? await upsertVisitorCompanies(hits) : 0;
+    if (checked.length) await rememberApolloGrant(today);
+    const listSize = collected.accounts.length;
+    const note = rateLimited
+      ? `${checked.length}/${listSize}, rate limit`
+      : due.length === 0
+        ? `${listSize} already checked`
+        : `${checked.length} checked, ${upserted} visited`;
+    console.info("[site-traffic] apollo", note);
+    return { source: "apollo", ok: true, upserted, note };
   } catch (error) {
     return {
       source: "apollo",
@@ -175,4 +234,25 @@ async function syncApollo(today: string): Promise<SourceSyncResult> {
       error: error instanceof Error ? error.message : String(error),
     };
   }
+}
+
+function warnOnce(seen: Set<string>, message: string): void {
+  if (seen.has(message)) return;
+  seen.add(message);
+  console.warn("[site-traffic] apollo", message);
+}
+
+async function rememberApolloGrant(today: string): Promise<void> {
+  try {
+    await markGrantInUse("apollo-website-visitors", today);
+  } catch (error) {
+    console.error(
+      "[site-traffic] apollo grant",
+      error instanceof Error ? error.message : String(error)
+    );
+  }
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }

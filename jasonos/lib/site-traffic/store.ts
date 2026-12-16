@@ -135,6 +135,25 @@ export type VisitorCompanyRecord = {
   firstSeen: string | null;
   lastSeen: string | null;
   apolloAccountId: string | null;
+  topPaths: { path: string; visits: number }[];
+};
+
+export type WatchAccountRecord = {
+  apolloAccountId: string;
+  organizationId: string | null;
+  name: string;
+  domain: string | null;
+  industry: string | null;
+  employeeCount: string | null;
+  labels: string[];
+  visitorsCheckedOn: string | null;
+};
+
+export type SiteProspect = {
+  companyName: string;
+  domain: string;
+  pagesViewed: number | null;
+  topPaths: { path: string; visits: number }[];
 };
 
 export async function upsertVisitorCompanies(rows: VisitorCompanyRecord[]): Promise<number> {
@@ -153,6 +172,7 @@ export async function upsertVisitorCompanies(rows: VisitorCompanyRecord[]): Prom
       first_seen: row.firstSeen,
       last_seen: row.lastSeen,
       apollo_account_id: row.apolloAccountId,
+      top_paths: row.topPaths,
       fetched_at: fetchedAt,
     }));
     const { error } = await sb
@@ -247,7 +267,7 @@ export async function loadOutcomeTables(since: string): Promise<{
     sb
       .from("site_visitor_companies")
       .select(
-        "day, company_name, domain, industry, employee_count, pages_viewed, first_seen, last_seen, apollo_account_id"
+        "day, company_name, domain, industry, employee_count, pages_viewed, first_seen, last_seen, apollo_account_id, top_paths"
       )
       .gte("day", since)
       .order("day", { ascending: false })
@@ -286,8 +306,132 @@ export async function loadOutcomeTables(since: string): Promise<{
       firstSeen: row.first_seen ? String(row.first_seen) : null,
       lastSeen: row.last_seen ? String(row.last_seen) : null,
       apolloAccountId: row.apollo_account_id ? String(row.apollo_account_id) : null,
+      topPaths: pathsFromJson(row.top_paths),
     })),
   };
+}
+
+export async function replaceWatchAccounts(
+  accounts: Array<Omit<WatchAccountRecord, "visitorsCheckedOn">>
+): Promise<void> {
+  const sb = createServiceRoleClient();
+  const refreshedAt = new Date().toISOString();
+  const ids = accounts.map((account) => account.apolloAccountId).filter(safeApolloId);
+  for (let i = 0; i < accounts.length; i += 200) {
+    const chunk = accounts.slice(i, i + 200).filter((account) => safeApolloId(account.apolloAccountId));
+    if (!chunk.length) continue;
+    const { error } = await sb.from("apollo_watch_accounts").upsert(
+      chunk.map((account) => ({
+        apollo_account_id: account.apolloAccountId,
+        organization_id: account.organizationId,
+        name: account.name,
+        domain: account.domain,
+        industry: account.industry,
+        employee_count: account.employeeCount,
+        labels: account.labels,
+        refreshed_at: refreshedAt,
+      })),
+      { onConflict: "apollo_account_id" }
+    );
+    if (error) throw new Error(error.message);
+  }
+  if (!ids.length) {
+    const { error } = await sb.from("apollo_watch_accounts").delete().not("apollo_account_id", "is", null);
+    if (error) throw new Error(error.message);
+    return;
+  }
+  const { error } = await sb
+    .from("apollo_watch_accounts")
+    .delete()
+    .not("apollo_account_id", "in", `(${ids.map((id) => `"${id}"`).join(",")})`);
+  if (error) throw new Error(error.message);
+}
+
+export async function watchAccountsDue(today: string): Promise<WatchAccountRecord[]> {
+  const sb = createServiceRoleClient();
+  const { data, error } = await sb
+    .from("apollo_watch_accounts")
+    .select(
+      "apollo_account_id, organization_id, name, domain, industry, employee_count, labels, visitors_checked_on"
+    )
+    .or(`visitors_checked_on.is.null,visitors_checked_on.lt.${today}`)
+    .order("name", { ascending: true });
+  if (error) throw new Error(error.message);
+  return (data ?? []).map(watchAccountFromRow);
+}
+
+export async function markWatchChecked(ids: string[], today: string): Promise<void> {
+  const safe = ids.filter(safeApolloId);
+  if (!safe.length) return;
+  const sb = createServiceRoleClient();
+  const { error } = await sb
+    .from("apollo_watch_accounts")
+    .update({ visitors_checked_on: today })
+    .in("apollo_account_id", safe);
+  if (error) throw new Error(error.message);
+}
+
+export async function loadSiteProspects(since: string): Promise<SiteProspect[]> {
+  const sb = createServiceRoleClient();
+  const { data, error } = await sb
+    .from("site_visitor_companies")
+    .select("day, company_name, domain, pages_viewed, top_paths")
+    .gte("day", since)
+    .order("day", { ascending: false })
+    .limit(200);
+  if (error) throw new Error(error.message);
+  const seen = new Set<string>();
+  const prospects: SiteProspect[] = [];
+  for (const row of data ?? []) {
+    const domain = String(row.domain ?? "").toLowerCase();
+    if (!domain || seen.has(domain)) continue;
+    seen.add(domain);
+    prospects.push({
+      companyName: String(row.company_name ?? domain),
+      domain,
+      pagesViewed: row.pages_viewed == null ? null : Number(row.pages_viewed),
+      topPaths: pathsFromJson(row.top_paths),
+    });
+  }
+  return prospects;
+}
+
+function watchAccountFromRow(row: {
+  apollo_account_id: string;
+  organization_id: string | null;
+  name: string | null;
+  domain: string | null;
+  industry: string | null;
+  employee_count: string | null;
+  labels: string[] | null;
+  visitors_checked_on: string | null;
+}): WatchAccountRecord {
+  return {
+    apolloAccountId: String(row.apollo_account_id),
+    organizationId: row.organization_id ? String(row.organization_id) : null,
+    name: String(row.name ?? ""),
+    domain: row.domain ? String(row.domain) : null,
+    industry: row.industry ? String(row.industry) : null,
+    employeeCount: row.employee_count ? String(row.employee_count) : null,
+    labels: Array.isArray(row.labels) ? row.labels.map(String) : [],
+    visitorsCheckedOn: row.visitors_checked_on ? String(row.visitors_checked_on).slice(0, 10) : null,
+  };
+}
+
+function pathsFromJson(value: unknown): { path: string; visits: number }[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    if (!item || typeof item !== "object") return [];
+    const row = item as { path?: unknown; visits?: unknown };
+    const path = typeof row.path === "string" ? row.path : "";
+    const visits = typeof row.visits === "number" ? row.visits : Number(row.visits);
+    if (!path) return [];
+    return [{ path, visits: Number.isFinite(visits) ? visits : 0 }];
+  });
+}
+
+function safeApolloId(value: string): boolean {
+  return /^[A-Za-z0-9]+$/.test(value);
 }
 
 export async function markGrantInUse(id: string, today: string): Promise<void> {

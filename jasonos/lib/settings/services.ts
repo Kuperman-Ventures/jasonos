@@ -299,8 +299,8 @@ export const SERVICE_DEFINITIONS: ServiceDefinition[] = [
     setup: "API key from Apollo → Settings → Integrations → API",
     logoDomain: "apollo.io",
     description:
-      "Website visitors for the Traffic Dashboard. Paste the key from Apollo → Settings → Integrations → API. The daily sync reads this Settings key.",
-    features: ["Website visitors", "Traffic Dashboard"],
+      "Checks Apollo accounts on the Website watch list and in active sequences, one company at a time, for visits to kupermanadvisors.com. Paste the key from Apollo → Settings → Integrations → API. The daily sync reads this Settings key.",
+    features: ["Website watch", "Active sequences", "Traffic Dashboard"],
     configurable: true,
     disconnectable: true,
     fields: [{ name: "api_key", label: "API Key", type: "password", required: true }],

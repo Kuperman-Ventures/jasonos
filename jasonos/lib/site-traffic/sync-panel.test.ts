@@ -67,5 +67,18 @@ describe("traffic rows in the sync panel", () => {
     );
     assert.equal(patches.find((row) => row.id === "traffic:ka")?.resultText, "12 rows");
     assert.equal(patches.find((row) => row.id === "traffic:book")?.resultText, "Up to date");
+    assert.equal(patches.find((row) => row.id === "traffic:beehiiv")?.resultText, "0 rows");
+  });
+
+  it("shows how many watch accounts were checked", () => {
+    const patches = trafficSyncPatches(
+      {
+        sources: [{ source: "apollo", ok: true, upserted: 1, note: "4 checked, 1 visited" }],
+        sites: [],
+      },
+      true
+    );
+    assert.equal(patches.find((row) => row.id === "traffic:apollo")?.resultText, "4 checked, 1 visited");
+    assert.equal(trafficPanelSteps().find((step) => step.id === "traffic:apollo")?.detail, "Website watch list");
   });
 });
