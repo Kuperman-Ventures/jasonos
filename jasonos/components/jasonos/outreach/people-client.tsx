@@ -53,6 +53,10 @@ import {
   comparePeople,
   type PeopleSortKey,
 } from "@/lib/outreach/people-sort";
+import {
+  touchCapsuleLabel,
+  type TouchCapsule,
+} from "@/lib/outreach/touch-capsule";
 
 type RelFilter = RelationshipType | "unclassified";
 
@@ -392,6 +396,7 @@ function PersonRow({
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <span className="truncate text-sm font-medium">{person.name}</span>
+            <TouchCapsuleBadge lastTouchDate={person.last_touch_date} />
             <TierDegreeBadge
               tier={person.relevance_tier}
               degree={person.network_degree}
@@ -689,6 +694,31 @@ function PersonControls({
         </select>
       </ControlField>
     </div>
+  );
+}
+
+const TOUCH_CAPSULE_STYLE: Record<TouchCapsule, string> = {
+  Today: "border-foreground bg-foreground text-background",
+  Yesterday: "border-foreground/40 bg-muted text-foreground",
+  "This Week": "border-border bg-muted/40 text-muted-foreground",
+};
+
+function TouchCapsuleBadge({
+  lastTouchDate,
+}: {
+  lastTouchDate: string | null;
+}) {
+  const label = touchCapsuleLabel(lastTouchDate);
+  if (!label) return null;
+  return (
+    <span
+      className={cn(
+        "inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[10px] font-medium",
+        TOUCH_CAPSULE_STYLE[label]
+      )}
+    >
+      {label}
+    </span>
   );
 }
 
