@@ -83,10 +83,14 @@ describe("site conversion counts", () => {
     const quiet = rows.find(
       (row) => row.day === "2026-12-02" && row.site === "book" && row.metric === "newsletter_signups"
     );
+    const inquiry = rows.find(
+      (row) => row.day === "2026-12-15" && row.site === "ka" && row.metric === "inquiry"
+    );
     assert.equal(signup?.value, 1);
     assert.equal(bookDownload?.value, 1);
     assert.equal(kaDownload?.value, 1);
     assert.equal(quiet?.value, 0);
-    assert.equal(rows.length, 14 * 2 * 2);
+    assert.equal(inquiry?.value, 0);
+    assert.equal(rows.length, 14 * 2 * 3);
   });
 });
