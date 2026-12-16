@@ -1,6 +1,6 @@
 import { num } from "@/lib/site-traffic/query";
 import { SYNC_DAYS, recentDays, type TrafficDimension, type TrafficMetric, type TrafficRow } from "@/lib/site-traffic/rows";
-import { TRAFFIC_SITES, VERCEL_ANALYTICS_TEAM_ID, type SiteId } from "@/lib/site-traffic/sites";
+import { collectedSites, VERCEL_ANALYTICS_TEAM_ID, type SiteId } from "@/lib/site-traffic/sites";
 
 const ORIGIN = "https://api.vercel.com";
 
@@ -58,7 +58,7 @@ export async function fetchEventRows(
   const until = days[days.length - 1];
   try {
     const batches = await Promise.all(
-      TRAFFIC_SITES.flatMap((site) =>
+      collectedSites().flatMap((site) =>
         EVENT_BREAKDOWNS.map(async (breakdown) => {
           const filter = site.filter
             ? `eventName eq '${breakdown.metric}' and ${site.filter}`

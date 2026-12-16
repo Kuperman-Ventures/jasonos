@@ -16,7 +16,9 @@ describe("traffic dashboard aggregates", () => {
       TRAFFIC_EMPTY_MESSAGE,
       "No traffic data yet. Run Sync now in Settings → Connections."
     );
-    assert.equal(view.sites.length, 3);
+    assert.equal(view.sites.length, 5);
+    assert.equal(view.sites.find((site) => site.site === "toolbox")?.collecting, true);
+    assert.equal(view.sites.find((site) => site.site === "college")?.collecting, true);
   });
 
   it("compares the last 7 days with the prior 7 and ranks the last 30", () => {
@@ -103,5 +105,8 @@ describe("traffic dashboard aggregates", () => {
     assert.equal(ka.worksheets, 0);
     assert.equal(view.sites.find((site) => site.site === "refactor")?.newsletter, null);
     assert.equal(view.sites.find((site) => site.site === "refactor")?.worksheets, null);
+    assert.equal(view.sites.find((site) => site.site === "toolbox")?.newsletter, null);
+    assert.equal(view.sites.find((site) => site.site === "toolbox")?.note?.includes("gtmtools.io"), true);
+    assert.equal(view.sites.find((site) => site.site === "college")?.waiting, null);
   });
 });

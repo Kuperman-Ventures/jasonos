@@ -969,7 +969,7 @@ export function registerJasonosTools(server: McpServer) {
     {
       title: "Site traffic",
       description:
-        "Traffic and outcomes for Kuperman Advisors, The AI Architect Book, and Refactor Sprint. Includes visitors, pageviews, referrers, custom events (cta_click, newsletter_signup_success, worksheet_download), contact-form inquiries, the Lossless subscriber totals and issues, and Apollo visitor companies when that list exists. days is the window for the lists and chart (default 30).",
+        "Traffic and outcomes for Kuperman Advisors, The AI Architect Book, Refactor Sprint, Agency ToolBox, and College Dashboard. Includes visitors, pageviews, referrers, custom events (cta_click, newsletter_signup_success, worksheet_download), contact-form inquiries, the Lossless subscriber totals and issues, and Apollo visitor companies when that list exists. Agency ToolBox counts include gtmtools.io because Vercel keeps those domains on one project. days is the window for the lists and chart (default 30).",
       inputSchema: z.object({
         site: z
           .enum(["ka", "book", "refactor"])

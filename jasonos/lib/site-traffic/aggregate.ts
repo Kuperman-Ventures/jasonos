@@ -9,7 +9,7 @@ import {
   type TrafficMetric,
   type TrafficRow,
 } from "@/lib/site-traffic/rows";
-import { TRAFFIC_SITES, type SiteId } from "@/lib/site-traffic/sites";
+import { SITE_IDS, TRAFFIC_SITES, type SiteId } from "@/lib/site-traffic/sites";
 
 export { TRAFFIC_EMPTY_MESSAGE };
 
@@ -41,19 +41,17 @@ export type TrafficSiteView = {
   referrers: TrafficRank[];
   sources: TrafficSourceRank[];
   pages: TrafficRank[];
-  /** Null on Refactor Sprint, which has neither form. */
+  /** Null where this site has no signup or download count. */
   newsletter: number | null;
   newsletterChange: TrafficChange | null;
   worksheets: number | null;
   worksheetsChange: TrafficChange | null;
+  collecting: boolean;
+  waiting: string | null;
+  note: string | null;
 };
 
-export type TrafficChartPoint = {
-  day: string;
-  ka: number;
-  book: number;
-  refactor: number;
-};
+export type TrafficChartPoint = { day: string } & Record<SiteId, number>;
 
 export type TrafficView = {
   empty: boolean;
@@ -85,12 +83,7 @@ export function buildTrafficView(
     empty: options.empty ?? scoped.length === 0,
     today,
     days,
-    chart: recentDays(today, days).map((day) => ({
-      day,
-      ka: dayTotal(rows, "ka", "visitors", day),
-      book: dayTotal(rows, "book", "visitors", day),
-      refactor: dayTotal(rows, "refactor", "visitors", day),
-    })),
+    chart: recentDays(today, days).map((day) => chartPoint(day, rows)),
     sites: sites.map((site) => {
       const visitors = sumTotal(rows, site.id, "visitors", headlineFrom, today);
       const pageviews = sumTotal(rows, site.id, "pageviews", headlineFrom, today);
@@ -101,7 +94,7 @@ export function buildTrafficView(
         medium: topPair(rows, site.id, "utm_medium", rank.key, listFrom, today),
         campaign: topPair(rows, site.id, "utm_campaign", rank.key, listFrom, today),
       }));
-      const conversions = site.id !== "refactor";
+      const conversions = site.conversions;
       const newsletter = conversions
         ? sumTotal(rows, site.id, "newsletter_signups", headlineFrom, today)
         : null;
@@ -132,9 +125,18 @@ export function buildTrafficView(
         })),
         sources,
         pages: top(rows, site.id, "route", listFrom, today),
+        collecting: site.projectId != null,
+        waiting: site.waiting,
+        note: site.note,
       };
     }),
   };
+}
+
+function chartPoint(day: string, rows: TrafficRow[]): TrafficChartPoint {
+  const point = { day } as TrafficChartPoint;
+  for (const site of SITE_IDS) point[site] = dayTotal(rows, site, "visitors", day);
+  return point;
 }
 
 function dayTotal(rows: TrafficRow[], site: SiteId, metric: TrafficMetric, day: string): number {

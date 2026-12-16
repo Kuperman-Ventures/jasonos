@@ -683,8 +683,8 @@ export async function testServiceConnection(
       };
     }
     try {
-      const { TRAFFIC_SITES, VERCEL_ANALYTICS_TEAM_ID } = await import("@/lib/site-traffic/sites");
-      const site = TRAFFIC_SITES[0];
+      const { collectedSites, VERCEL_ANALYTICS_TEAM_ID } = await import("@/lib/site-traffic/sites");
+      const site = collectedSites()[0];
       const params = new URLSearchParams({
         teamId: VERCEL_ANALYTICS_TEAM_ID,
         projectId: site.projectId,
