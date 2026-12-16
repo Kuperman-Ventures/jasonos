@@ -3,6 +3,8 @@ import "server-only";
 import { getGoogleAccessToken, GOOGLE_ADVISORS } from "@/lib/integrations/google-tokens";
 import { recentDays } from "@/lib/site-traffic/rows";
 import {
+  analyticsEnableLinks,
+  analyticsErrorText,
   breakdownRows,
   eventRows,
   GA_RECONNECT,
@@ -10,6 +12,7 @@ import {
   pairRows,
   propertyIdOf,
   totalRows,
+  type AnalyticsAccess,
   type GaReport,
 } from "@/lib/site-traffic/ga-rows";
 import { gaSites, type SiteId } from "@/lib/site-traffic/sites";
@@ -37,6 +40,51 @@ export type GaSiteResult = {
   error?: string;
   warning?: string;
 };
+
+/** Whether Advisors Google can read the two site properties right now. */
+export async function checkAnalyticsAccess(): Promise<AnalyticsAccess> {
+  const token = await analyticsToken();
+  if (!token.ok) {
+    return { ok: false, permission: false, message: token.error, links: [] };
+  }
+  const admin = await googleStatus(
+    token.token,
+    "https://analyticsadmin.googleapis.com/v1beta/accountSummaries?pageSize=1"
+  );
+  if (admin.status < 200 || admin.status >= 300) {
+    return {
+      ok: false,
+      permission: true,
+      message: analyticsErrorText(admin.status, admin.body),
+      links: analyticsEnableLinks(admin.body),
+    };
+  }
+  const data = await googleStatus(
+    token.token,
+    "https://analyticsdata.googleapis.com/v1beta/properties/1:runReport",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        dateRanges: [{ startDate: "2026-12-16", endDate: "2026-12-16" }],
+        metrics: [{ name: "screenPageViews" }],
+      }),
+    }
+  );
+  if (/has not been used|is disabled|SERVICE_DISABLED/i.test(data.body)) {
+    return {
+      ok: false,
+      permission: true,
+      message: analyticsErrorText(data.status, data.body),
+      links: analyticsEnableLinks(data.body),
+    };
+  }
+  return {
+    ok: true,
+    permission: true,
+    message: "Advisors Google can read Google Analytics. Run Sync now to fill the two site cards.",
+    links: [],
+  };
+}
 
 export async function fetchGaRows(today: string): Promise<{
   rows: TrafficRow[];
@@ -241,8 +289,7 @@ async function googleJson(
   });
   const body = await response.text();
   if (response.status === 401 || response.status === 403) {
-    if (/insufficient|ACCESS_TOKEN_SCOPE/i.test(body)) throw new Error(GA_RECONNECT);
-    throw new Error(`Google Analytics refused the Advisors Google sign-in (${response.status}).`);
+    throw new Error(analyticsErrorText(response.status, body.split(token).join("[token]")));
   }
   if (!response.ok) {
     const cleaned = body.split(token).join("[token]").replace(/\s+/g, " ").trim();
@@ -251,6 +298,25 @@ async function googleJson(
   if (!body) return {};
   const parsed = JSON.parse(body) as unknown;
   return record(parsed) ?? {};
+}
+
+async function googleStatus(
+  token: string,
+  url: string,
+  init?: { method?: string; body?: string }
+): Promise<{ status: number; body: string }> {
+  const response = await fetch(url, {
+    method: init?.method ?? "GET",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      ...(init?.body ? { "Content-Type": "application/json" } : {}),
+    },
+    body: init?.body,
+    cache: "no-store",
+    signal: AbortSignal.timeout(20_000),
+  });
+  const body = (await response.text()).split(token).join("[token]");
+  return { status: response.status, body };
 }
 
 function record(value: unknown): Record<string, unknown> | null {

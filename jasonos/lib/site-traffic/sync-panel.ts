@@ -121,6 +121,9 @@ function sourcePatch(
 export function shortTrafficError(message: string): string {
   if (/paste the vercel/i.test(message)) return "Needs the Vercel token";
   if (/allow google analytics|reconnect advisors google/i.test(message)) return "Allow Google Analytics";
+  if (/admin api is turned off|data api is turned off|has not been used/i.test(message)) {
+    return "Turn on the Analytics APIs";
+  }
   if (/no company list|missing one or more required|website visitors returned 400/i.test(message)) {
     return "No company list";
   }

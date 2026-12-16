@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { TOTAL_KEY } from "./rows.ts";
-import { breakdownRows, measurementIdOf, pageKey, referrerKey, totalRows } from "./ga-rows.ts";
+import {
+  analyticsErrorText,
+  breakdownRows,
+  measurementIdOf,
+  pageKey,
+  referrerKey,
+  totalRows,
+} from "./ga-rows.ts";
 
 const headers = {
   dimensionHeaders: [{ name: "date" }],
@@ -58,6 +65,20 @@ describe("Google Analytics rows", () => {
     );
     assert.equal(rows.find((row) => row.metric === "pageviews")?.key, "/");
     assert.equal(rows.find((row) => row.metric === "pageviews")?.value, 4);
+  });
+
+  it("says the Analytics API is off instead of a truncated refusal", () => {
+    const text = analyticsErrorText(
+      403,
+      JSON.stringify({
+        error: {
+          message:
+            "Google Analytics Admin API has not been used in project 781597608119 before or it is disabled.",
+        },
+      })
+    );
+    assert.match(text, /Admin API is turned off/);
+    assert.equal(text.includes("refused"), false);
   });
 
   it("reads the measurement id from a web stream", () => {
