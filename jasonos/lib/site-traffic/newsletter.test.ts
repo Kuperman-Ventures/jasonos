@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { issueFromPost, newsletterDays } from "./newsletter.ts";
+import { issueFromPost, keepRecordedTotals, newsletterDays } from "./newsletter.ts";
 
 describe("lossless newsletter rows", () => {
   it("counts signups by the day they were created and leaves unsubscribes empty", () => {
@@ -20,6 +20,7 @@ describe("lossless newsletter rows", () => {
     assert.equal(latest?.subscribersTotal, 40);
     assert.equal(latest?.subscribersUnsubscribed, null);
     assert.equal(earlier?.subscribersNew, 1);
+    assert.equal(earlier?.subscribersTotal, null);
     assert.equal(rows.length, 14);
   });
 
@@ -39,5 +40,17 @@ describe("lossless newsletter rows", () => {
       issueFromPost({ id: "post_2", title: "Draft", status: "draft", publish_date: sent }),
       null
     );
+  });
+
+  it("keeps a list size already stored for earlier days", () => {
+    const kept = keepRecordedTotals(
+      [
+        { day: "2026-12-14", subscribersTotal: null, subscribersNew: 1, subscribersUnsubscribed: null },
+        { day: "2026-12-15", subscribersTotal: 40, subscribersNew: 2, subscribersUnsubscribed: null },
+      ],
+      [{ day: "2026-12-14", subscribersTotal: 12 }]
+    );
+    assert.equal(kept.find((row) => row.day === "2026-12-14")?.subscribersTotal, 12);
+    assert.equal(kept.find((row) => row.day === "2026-12-15")?.subscribersTotal, 40);
   });
 });

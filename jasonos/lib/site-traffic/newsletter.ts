@@ -55,9 +55,10 @@ const SIGNUP_STATUSES = new Set([
 
 /**
  * subscribers_new is subscriptions created that day.
- * subscribers_total is the current active count, repeated on each day because
- * beehiiv does not keep a past total.
- * subscribers_unsubscribed stays empty: the list API has no unsubscribe date.
+ * subscribers_total is the current active count, and only for today.
+ * beehiiv has no unsubscribe date, so a past day's list size cannot be rebuilt.
+ * Past days leave subscribers_total empty here so the sync can keep what it already stored.
+ * subscribers_unsubscribed stays empty for the same reason.
  */
 export function newsletterDays(
   subscriptions: Subscription[],
@@ -75,9 +76,21 @@ export function newsletterDays(
   }
   return days.map((day) => ({
     day,
-    subscribersTotal: activeTotal,
+    subscribersTotal: day === today ? activeTotal : null,
     subscribersNew: created.get(day) ?? 0,
     subscribersUnsubscribed: null,
+  }));
+}
+
+/** Keep a list size already stored for a day when this sync does not have a new one. */
+export function keepRecordedTotals(
+  rows: NewsletterDayRow[],
+  recorded: Array<{ day: string; subscribersTotal: number | null }>
+): NewsletterDayRow[] {
+  const byDay = new Map(recorded.map((row) => [row.day.slice(0, 10), row.subscribersTotal]));
+  return rows.map((row) => ({
+    ...row,
+    subscribersTotal: row.subscribersTotal ?? byDay.get(row.day) ?? null,
   }));
 }
 
