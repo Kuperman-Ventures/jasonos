@@ -30,12 +30,19 @@ export function analyticsErrorText(status: number, body: string): string {
 }
 
 export function analyticsEnableLinks(body: string): { label: string; href: string }[] {
-  const links: { label: string; href: string }[] = [];
-  const admin = body.match(/https:\/\/console\.developers\.google\.com\/apis\/api\/analyticsadmin\.googleapis\.com\/overview\?project=\d+/);
-  const data = body.match(/https:\/\/console\.developers\.google\.com\/apis\/api\/analyticsdata\.googleapis\.com\/overview\?project=\d+/);
-  if (admin) links.push({ label: "Turn on the Analytics Admin API", href: admin[0] });
-  if (data) links.push({ label: "Turn on the Analytics Data API", href: data[0] });
-  return links;
+  const project = body.match(/project(?:=| )(\d+)/)?.[1];
+  if (!project) return [];
+  if (!/analyticsadmin|analyticsdata|Admin API|Data API/i.test(body)) return [];
+  return [
+    {
+      label: "Turn on the Analytics Admin API",
+      href: `https://console.developers.google.com/apis/api/analyticsadmin.googleapis.com/overview?project=${project}`,
+    },
+    {
+      label: "Turn on the Analytics Data API",
+      href: `https://console.developers.google.com/apis/api/analyticsdata.googleapis.com/overview?project=${project}`,
+    },
+  ];
 }
 
 function googleMessage(body: string): string {

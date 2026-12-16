@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { TOTAL_KEY } from "./rows.ts";
 import {
+  analyticsEnableLinks,
   analyticsErrorText,
   breakdownRows,
   measurementIdOf,
@@ -79,6 +80,11 @@ describe("Google Analytics rows", () => {
     );
     assert.match(text, /Admin API is turned off/);
     assert.equal(text.includes("refused"), false);
+    const links = analyticsEnableLinks(
+      "Enable it by visiting https://console.developers.google.com/apis/api/analyticsadmin.googleapis.com/overview?project=781597608119"
+    );
+    assert.equal(links.length, 2);
+    assert.match(links[1]?.href ?? "", /analyticsdata/);
   });
 
   it("reads the measurement id from a web stream", () => {
