@@ -1,6 +1,7 @@
 import "server-only";
 
 import { addDaysYmd, etToday } from "@/lib/dates";
+import { keepRecordedTotals } from "@/lib/site-traffic/newsletter";
 import { buildTrafficView, type TrafficView } from "@/lib/site-traffic/aggregate";
 import {
   DIMENSIONS,
@@ -167,8 +168,23 @@ export async function upsertNewsletterDays(rows: NewsletterDayRecord[]): Promise
   if (!rows.length) return 0;
   const sb = createServiceRoleClient();
   const fetchedAt = new Date().toISOString();
+  const { data, error: readError } = await sb
+    .from("newsletter_daily")
+    .select("day, subscribers_total")
+    .in(
+      "day",
+      rows.map((row) => row.day)
+    );
+  if (readError) throw new Error(readError.message);
+  const kept = keepRecordedTotals(
+    rows,
+    (data ?? []).map((row) => ({
+      day: String(row.day).slice(0, 10),
+      subscribersTotal: row.subscribers_total == null ? null : Number(row.subscribers_total),
+    }))
+  );
   const { error } = await sb.from("newsletter_daily").upsert(
-    rows.map((row) => ({
+    kept.map((row) => ({
       day: row.day,
       subscribers_total: row.subscribersTotal,
       subscribers_new: row.subscribersNew,
