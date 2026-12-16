@@ -45,10 +45,13 @@ export function eventRows(
   return rows;
 }
 
-export async function fetchEventRows(today: string): Promise<{ rows: TrafficRow[]; error?: string }> {
-  const token = process.env.VERCEL_ANALYTICS_TOKEN?.trim();
-  if (!token) {
-    return { rows: [], error: "VERCEL_ANALYTICS_TOKEN is not set" };
+export async function fetchEventRows(
+  today: string,
+  token: string | null
+): Promise<{ rows: TrafficRow[]; error?: string }> {
+  const key = token?.trim();
+  if (!key) {
+    return { rows: [], error: "Paste the Vercel Web Analytics token in Settings." };
   }
   const days = recentDays(today, SYNC_DAYS);
   const since = days[0];
@@ -60,7 +63,7 @@ export async function fetchEventRows(today: string): Promise<{ rows: TrafficRow[
           const filter = site.filter
             ? `eventName eq '${breakdown.metric}' and ${site.filter}`
             : `eventName eq '${breakdown.metric}'`;
-          const payload = await getEvents(token, {
+          const payload = await getEvents(key, {
             projectId: site.projectId,
             since,
             until,
