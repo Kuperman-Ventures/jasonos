@@ -4,7 +4,7 @@ import { Banner } from "@/components/jasonos/brand/status";
 import { TrafficDashboard } from "@/components/jasonos/traffic/traffic-dashboard";
 import { addDaysYmd, etToday } from "@/lib/dates";
 import { loadWatchPanel, type WatchPanel } from "@/lib/apollo-watch";
-import { getSiteTrafficView, loadSiteProspects, type SiteProspect } from "@/lib/site-traffic/store";
+import { gaSyncSucceeded, getSiteTrafficView, loadSiteProspects, type SiteProspect } from "@/lib/site-traffic/store";
 
 export const metadata: Metadata = { title: "Traffic Dashboard | JasonOS" };
 export const dynamic = "force-dynamic";
@@ -15,6 +15,7 @@ export default async function TrafficPage() {
   let prospects: SiteProspect[] = [];
   let watch: WatchPanel | null = null;
   let watchError: string | null = null;
+  let gaReady = true;
   try {
     view = await getSiteTrafficView();
   } catch (caught) {
@@ -27,6 +28,11 @@ export default async function TrafficPage() {
     error = error ? `${error} ${message}` : message;
   }
   try {
+    gaReady = await gaSyncSucceeded();
+  } catch {
+    gaReady = false;
+  }
+  try {
     watch = await loadWatchPanel();
   } catch (caught) {
     watchError = caught instanceof Error ? caught.message : String(caught);
@@ -37,9 +43,15 @@ export default async function TrafficPage() {
       <PageHeader
         kicker="CoSA"
         title="Traffic Dashboard"
-        description="Visitors on Kuperman Advisors, the book, Refactor Sprint, Agency ToolBox, and College Dashboard. Newsletter signups and worksheet downloads show on the first two."
+        description="Page views on Kuperman Advisors and the book, from Google Analytics. Visitors on Refactor Sprint, Agency ToolBox, and College Dashboard, from Vercel. Newsletter signups and worksheet downloads show on the first two."
       />
       {error ? <Banner rung={1}>Traffic could not be loaded: {error}</Banner> : null}
+      {!gaReady ? (
+        <Banner rung={1}>
+          Kuperman Advisors and the book are read from Google Analytics. Reconnect Advisors Google in
+          Settings and allow Google Analytics, then run Sync now.
+        </Banner>
+      ) : null}
       {watchError ? <Banner rung={1}>Apollo watch status could not be loaded: {watchError}</Banner> : null}
       {!error && view ? <TrafficDashboard view={view} prospects={prospects} watch={watch} /> : null}
     </main>

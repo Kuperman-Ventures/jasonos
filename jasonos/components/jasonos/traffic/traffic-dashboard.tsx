@@ -78,8 +78,11 @@ export function TrafficDashboard({
           }}
         />
         <CardHeader>
-          <CardTitle>Daily visitors</CardTitle>
-          <CardDescription>Last {view.days} days</CardDescription>
+          <CardTitle>Daily visits</CardTitle>
+          <CardDescription>
+            Last {view.days} days. Kuperman Advisors and the book count Google Analytics page views.
+            The other sites count Vercel visitors.
+          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           <div className="flex flex-wrap gap-2 text-xs">
@@ -160,17 +163,29 @@ export function TrafficDashboard({
                     <Spark points={series.slice(-14)} color={look.color} />
                     <div className="grid grid-cols-2 gap-3">
                       <Metric
-                        label="Visitors · 7 days"
+                        label={site.site === "ka" || site.site === "book" ? "Users · 7 days" : "Visitors · 7 days"}
                         value={site.visitors}
                         change={site.visitorsChange}
                         tint={look.tint}
                       />
                       <Metric
-                        label="Pageviews · 7 days"
+                        label={
+                          site.site === "ka" || site.site === "book"
+                            ? "Page views · 7 days"
+                            : "Pageviews · 7 days"
+                        }
                         value={site.pageviews}
                         change={site.pageviewsChange}
                         tint={look.tint}
                       />
+                      {site.homepagePageviews != null ? (
+                        <Metric
+                          label="Homepage page views · 7 days"
+                          value={site.homepagePageviews}
+                          change={null}
+                          tint={look.tint}
+                        />
+                      ) : null}
                       {site.newsletter != null ? (
                         <Metric
                           label="Newsletter signups · 7 days"

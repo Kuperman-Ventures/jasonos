@@ -7,7 +7,10 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { randomBytes } from "crypto";
-import { GOOGLE_OAUTH_SCOPE_PARAM } from "@/lib/integrations/google-scopes";
+import {
+  GOOGLE_ADVISORS_OAUTH_SCOPE_PARAM,
+  GOOGLE_OAUTH_SCOPE_PARAM,
+} from "@/lib/integrations/google-scopes";
 import {
   ADVISORS_ACCOUNT_EMAIL,
   GMAIL_ACCOUNT_EMAIL,
@@ -47,7 +50,7 @@ export async function GET(req: Request) {
     client_id: clientId,
     redirect_uri: redirectUri,
     response_type: "code",
-    scope: GOOGLE_OAUTH_SCOPE_PARAM,
+    scope: provider === GOOGLE_ADVISORS ? GOOGLE_ADVISORS_OAUTH_SCOPE_PARAM : GOOGLE_OAUTH_SCOPE_PARAM,
     access_type: "offline",
     prompt: "select_account consent",
     include_granted_scopes: "true",

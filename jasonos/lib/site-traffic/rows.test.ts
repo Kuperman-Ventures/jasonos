@@ -55,7 +55,7 @@ describe("site traffic sync rows", () => {
 
     const built = await buildSyncRows(source, "2026-12-15");
     assert.equal(built.sites.every((site) => site.ok), true);
-    assert.equal(built.sites.map((site) => site.site).join(","), "ka,book,refactor,toolbox,college");
+    assert.equal(built.sites.map((site) => site.site).join(","), "refactor,toolbox,college");
 
     const filters = new Map<string, Set<string>>();
     for (const call of calls) {
@@ -66,10 +66,12 @@ describe("site traffic sync rows", () => {
     const advisors = TRAFFIC_SITES[0];
     const book = TRAFFIC_SITES[1];
     const sprint = TRAFFIC_SITES[2];
-    assert.ok(filters.get(advisors.projectId)?.has(advisors.filter ?? ""));
-    assert.ok(filters.get(book.projectId)?.has(book.filter ?? ""));
+    assert.equal(advisors.source, "ga");
+    assert.equal(book.source, "ga");
+    assert.equal(advisors.filter, null);
+    assert.equal(book.filter, null);
+    assert.equal(filters.has(advisors.projectId ?? ""), false);
     assert.ok(filters.get(sprint.projectId)?.has(""));
-    assert.equal(advisors.projectId, book.projectId);
     assert.notEqual(sprint.projectId, advisors.projectId);
 
     const window = utcDayWindow("2026-12-09");
@@ -80,13 +82,13 @@ describe("site traffic sync rows", () => {
     assert.equal(totals?.since, "2026-12-09");
     assert.equal(totals?.until, "2026-12-15");
 
-    const kaVisitors = built.rows.filter(
-      (row) => row.site === "ka" && row.metric === "visitors" && row.dimension === "total"
+    assert.equal(
+      built.rows.some((row) => row.site === "ka" || row.site === "book"),
+      false
     );
-    assert.ok(kaVisitors.some((row) => row.key === TOTAL_KEY && row.day === "2026-12-09"));
     assert.ok(
       built.rows.some(
-        (row) => row.site === "book" && row.dimension === "referrer" && row.key === DIRECT_KEY
+        (row) => row.site === "refactor" && row.dimension === "referrer" && row.key === DIRECT_KEY
       )
     );
     assert.ok(

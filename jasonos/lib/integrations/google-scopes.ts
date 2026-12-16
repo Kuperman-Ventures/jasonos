@@ -10,6 +10,9 @@ export const GOOGLE_CALENDAR_READONLY =
   "https://www.googleapis.com/auth/calendar.readonly";
 export const GOOGLE_CALENDAR_EVENTS =
   "https://www.googleapis.com/auth/calendar.events";
+/** Read-only Google Analytics. Requested on Advisors Google, not required for mail. */
+export const GOOGLE_ANALYTICS_READONLY =
+  "https://www.googleapis.com/auth/analytics.readonly";
 
 /** Capability scopes (identity scopes like email/profile/openid are not listed). */
 export const GOOGLE_REQUIRED_SCOPES = [
@@ -26,6 +29,12 @@ export const GOOGLE_OAUTH_SCOPE_PARAM = [
   ...GOOGLE_REQUIRED_SCOPES,
   "email",
   "profile",
+].join(" ");
+
+/** Advisors Google also asks for Analytics, so the traffic dashboard can read the two site properties. */
+export const GOOGLE_ADVISORS_OAUTH_SCOPE_PARAM = [
+  GOOGLE_OAUTH_SCOPE_PARAM,
+  GOOGLE_ANALYTICS_READONLY,
 ].join(" ");
 
 const SCOPE_LABELS: Record<GoogleRequiredScope, string> = {

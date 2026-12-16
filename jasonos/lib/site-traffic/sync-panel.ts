@@ -60,6 +60,7 @@ export function trafficSyncPatches(body: TrafficSyncBody | null, httpOk: boolean
   const sources = body?.sources ?? [];
   const siteRows = body?.sites ?? [];
   const vercel = sources.find((source) => source.source === "vercel");
+  const ga = sources.find((source) => source.source === "ga");
   const fallback = !httpOk ? body?.error || "Sync failed" : "";
 
   const sitePatches = TRAFFIC_SITES.map((site) => {
@@ -74,11 +75,12 @@ export function trafficSyncPatches(body: TrafficSyncBody | null, httpOk: boolean
     if (row?.error) {
       return { id: `traffic:${site.id}`, status: "failed" as const, resultText: shortTrafficError(row.error) };
     }
-    if (vercel?.error || fallback) {
+    const sourceError = site.source === "ga" ? ga?.error : vercel?.error;
+    if (sourceError || fallback) {
       return {
         id: `traffic:${site.id}`,
         status: "failed" as const,
-        resultText: shortTrafficError(vercel?.error || fallback),
+        resultText: shortTrafficError(sourceError || fallback),
       };
     }
     return { id: `traffic:${site.id}`, status: "done" as const, resultText: "Up to date" };
@@ -118,6 +120,7 @@ function sourcePatch(
 
 export function shortTrafficError(message: string): string {
   if (/paste the vercel/i.test(message)) return "Needs the Vercel token";
+  if (/allow google analytics|reconnect advisors google/i.test(message)) return "Allow Google Analytics";
   if (/no company list|missing one or more required|website visitors returned 400/i.test(message)) {
     return "No company list";
   }

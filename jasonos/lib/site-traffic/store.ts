@@ -31,6 +31,41 @@ export async function getSiteTrafficView(input: {
   return buildTrafficView(rows, { today, days, site, empty: totalCount === 0 });
 }
 
+const GA_VISIT_METRICS = [
+  "visitors",
+  "pageviews",
+  "cta_click",
+  "newsletter_signup_success",
+  "worksheet_download",
+] as const;
+
+/** Drop the old Vercel split for the two Google Analytics sites, then write the GA rows. */
+export async function replaceGaVisitRows(rows: TrafficRow[]): Promise<number> {
+  await clearGaVisitRows();
+  return upsertTrafficRows(rows);
+}
+
+export async function clearGaVisitRows(): Promise<void> {
+  const sb = createServiceRoleClient();
+  const { error } = await sb
+    .from("site_traffic_daily")
+    .delete()
+    .in("site", ["ka", "book"])
+    .in("metric", [...GA_VISIT_METRICS]);
+  if (error) throw new Error(error.message);
+}
+
+export async function gaSyncSucceeded(): Promise<boolean> {
+  const sb = createServiceRoleClient();
+  const { data, error } = await sb
+    .from("connection_grants")
+    .select("status")
+    .eq("id", "google-analytics-sites")
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  return data?.status === "in_use";
+}
+
 export async function upsertTrafficRows(rows: TrafficRow[]): Promise<number> {
   if (!rows.length) return 0;
   const sb = createServiceRoleClient();

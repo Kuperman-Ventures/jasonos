@@ -41,6 +41,8 @@ export type TrafficSiteView = {
   referrers: TrafficRank[];
   sources: TrafficSourceRank[];
   pages: TrafficRank[];
+  /** Book homepage page views. Null on every other site. */
+  homepagePageviews: number | null;
   /** Null where this site has no signup or download count. */
   newsletter: number | null;
   newsletterChange: TrafficChange | null;
@@ -77,22 +79,24 @@ export function buildTrafficView(
   const priorTo = addDaysYmd(headlineFrom, -1);
   const priorFrom = addDaysYmd(priorTo, -(headline - 1));
   const sites = TRAFFIC_SITES.filter((site) => !options.site || site.id === options.site);
+  const ga = (id: SiteId) => TRAFFIC_SITES.find((site) => site.id === id)?.source === "ga";
   const scoped = options.site ? rows.filter((row) => row.site === options.site) : rows;
 
   return {
     empty: options.empty ?? scoped.length === 0,
     today,
     days,
-    chart: recentDays(today, days).map((day) => chartPoint(day, rows)),
+    chart: recentDays(today, days).map((day) => chartPoint(day, rows, ga)),
     sites: sites.map((site) => {
       const visitors = sumTotal(rows, site.id, "visitors", headlineFrom, today);
       const pageviews = sumTotal(rows, site.id, "pageviews", headlineFrom, today);
       const priorVisitors = sumTotal(rows, site.id, "visitors", priorFrom, priorTo);
       const priorPageviews = sumTotal(rows, site.id, "pageviews", priorFrom, priorTo);
-      const sources = top(rows, site.id, "utm_source", listFrom, today).map((rank) => ({
+      const rankMetric = site.source === "ga" ? "pageviews" : "visitors";
+      const sources = top(rows, site.id, "utm_source", listFrom, today, rankMetric).map((rank) => ({
         ...rank,
-        medium: topPair(rows, site.id, "utm_medium", rank.key, listFrom, today),
-        campaign: topPair(rows, site.id, "utm_campaign", rank.key, listFrom, today),
+        medium: topPair(rows, site.id, "utm_medium", rank.key, listFrom, today, rankMetric),
+        campaign: topPair(rows, site.id, "utm_campaign", rank.key, listFrom, today, rankMetric),
       }));
       const conversions = site.conversions;
       const newsletter = conversions
@@ -119,12 +123,14 @@ export function buildTrafficView(
         newsletterChange: newsletter && priorNewsletter ? change(newsletter, priorNewsletter) : null,
         worksheets: worksheets ? worksheets.value : null,
         worksheetsChange: worksheets && priorWorksheets ? change(worksheets, priorWorksheets) : null,
-        referrers: top(rows, site.id, "referrer", listFrom, today).map((rank) => ({
+        referrers: top(rows, site.id, "referrer", listFrom, today, rankMetric).map((rank) => ({
           ...rank,
           label: rank.key === DIRECT_KEY ? "Direct" : rank.label,
         })),
         sources,
-        pages: top(rows, site.id, "route", listFrom, today),
+        pages: top(rows, site.id, "route", listFrom, today, rankMetric),
+        homepagePageviews:
+          site.id === "book" ? routePageviews(rows, "book", "/", headlineFrom, today) : null,
         collecting: site.projectId != null,
         waiting: site.waiting,
         note: site.note,
@@ -133,10 +139,33 @@ export function buildTrafficView(
   };
 }
 
-function chartPoint(day: string, rows: TrafficRow[]): TrafficChartPoint {
+function chartPoint(
+  day: string,
+  rows: TrafficRow[],
+  ga: (id: SiteId) => boolean
+): TrafficChartPoint {
   const point = { day } as TrafficChartPoint;
-  for (const site of SITE_IDS) point[site] = dayTotal(rows, site, "visitors", day);
+  for (const site of SITE_IDS) {
+    point[site] = dayTotal(rows, site, ga(site) ? "pageviews" : "visitors", day);
+  }
   return point;
+}
+
+function routePageviews(
+  rows: TrafficRow[],
+  site: SiteId,
+  path: string,
+  from: string,
+  to: string
+): number {
+  let value = 0;
+  for (const row of rows) {
+    if (row.site !== site || row.metric !== "pageviews" || row.dimension !== "route") continue;
+    if (row.key !== path) continue;
+    if (row.day < from || row.day > to) continue;
+    value += row.value;
+  }
+  return value;
 }
 
 function dayTotal(rows: TrafficRow[], site: SiteId, metric: TrafficMetric, day: string): number {
@@ -180,11 +209,12 @@ function top(
   site: SiteId,
   dimension: TrafficDimension,
   from: string,
-  to: string
+  to: string,
+  metric: TrafficMetric = "visitors"
 ): TrafficRank[] {
   const sums = new Map<string, number>();
   for (const row of rows) {
-    if (row.site !== site || row.metric !== "visitors" || row.dimension !== dimension) continue;
+    if (row.site !== site || row.metric !== metric || row.dimension !== dimension) continue;
     if (row.day < from || row.day > to) continue;
     if (row.key.includes(PAIR_SEP)) continue;
     sums.set(row.key, (sums.get(row.key) ?? 0) + row.value);
@@ -204,12 +234,13 @@ function topPair(
   dimension: "utm_medium" | "utm_campaign",
   source: string,
   from: string,
-  to: string
+  to: string,
+  metric: TrafficMetric = "visitors"
 ): string | null {
   const prefix = `${source}${PAIR_SEP}`;
   const sums = new Map<string, number>();
   for (const row of rows) {
-    if (row.site !== site || row.metric !== "visitors" || row.dimension !== dimension) continue;
+    if (row.site !== site || row.metric !== metric || row.dimension !== dimension) continue;
     if (row.day < from || row.day > to) continue;
     if (!row.key.startsWith(prefix)) continue;
     const name = row.key.slice(prefix.length);

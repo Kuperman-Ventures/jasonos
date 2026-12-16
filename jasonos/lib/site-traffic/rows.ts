@@ -5,7 +5,7 @@ import {
   type AnalyticsQuery,
   type VisitAggregateRow,
 } from "@/lib/site-traffic/query";
-import { collectedSites, type SiteId, type TrafficSite } from "@/lib/site-traffic/sites";
+import { vercelVisitSites, type SiteId, type TrafficSite } from "@/lib/site-traffic/sites";
 
 export const SYNC_DAYS = 7;
 export const BREAKDOWN_LIMIT = 25;
@@ -83,7 +83,7 @@ export async function buildSyncRows(
 ): Promise<{ rows: TrafficRow[]; sites: SiteSyncResult[] }> {
   const days = recentDays(today, SYNC_DAYS);
   const settled = await Promise.all(
-    collectedSites().map(async (site) => {
+    vercelVisitSites().map(async (site) => {
       try {
         const flags = { utmSkipped: false };
         const rows = collapse(await rowsForSite(source, site, days, flags));
