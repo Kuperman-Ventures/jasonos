@@ -48,7 +48,7 @@ import {
 } from "@/lib/outreach/suggested-scan";
 import { cn } from "@/lib/utils";
 import type { OutreachSyncSnapshot } from "@/lib/outreach/data";
-import { siteFaviconUrl } from "@/lib/site-traffic/sites";
+import { siteFaviconCropsTop, siteFaviconUrl } from "@/lib/site-traffic/sites";
 import {
   trafficPanelSteps,
   trafficSyncPatches,
@@ -69,6 +69,8 @@ type SyncStep = {
   group: "mail" | "other" | "sites";
   icon?: ComponentType<{ className?: string }>;
   imageUrl?: string;
+  /** Tall logo: show the mark at the top instead of shrinking the whole wordmark. */
+  imageCropTop?: boolean;
   status: StepStatus;
   resultText?: string;
 };
@@ -199,6 +201,7 @@ export function SyncNowButton({ initial = [] }: SyncNowButtonProps) {
         detail: step.detail,
         group: "sites" as const,
         imageUrl: siteFaviconUrl(step.host),
+        imageCropTop: siteFaviconCropsTop(step.host),
         status: "running" as const,
       }));
 
@@ -857,7 +860,7 @@ export function SyncNowButton({ initial = [] }: SyncNowButtonProps) {
 
       {panelOpen && steps.length > 0 && (
         <div
-          className="absolute right-0 top-full z-50 mt-2 max-h-[min(36rem,70vh)] w-[22rem] origin-top-right animate-in fade-in-0 zoom-in-95 overflow-y-auto rounded-xl border bg-popover p-3 text-popover-foreground shadow-lg ring-1 ring-foreground/10"
+          className="fixed top-[4.25rem] right-4 bottom-3 z-50 flex w-[24rem] origin-top-right animate-in fade-in-0 zoom-in-95 flex-col rounded-xl border bg-popover p-3 text-popover-foreground shadow-lg ring-1 ring-foreground/10"
           role="status"
           aria-live="polite"
         >
@@ -867,7 +870,7 @@ export function SyncNowButton({ initial = [] }: SyncNowButtonProps) {
               100% { transform: translateX(240%); }
             }
           `}</style>
-          <div className="mb-2 flex items-center justify-between gap-2">
+          <div className="mb-2 flex shrink-0 items-center justify-between gap-2">
             <div>
               <p className="text-xs font-semibold tracking-tight">
                 {running ? "Syncing accounts & sources" : "Sync complete"}
@@ -883,26 +886,24 @@ export function SyncNowButton({ initial = [] }: SyncNowButtonProps) {
             </span>
           </div>
 
-          <div className="mb-3 h-1 overflow-hidden rounded-full bg-muted">
+          <div className="mb-3 h-1 shrink-0 overflow-hidden rounded-full bg-muted">
             <div
               className="h-full rounded-full bg-foreground/80 transition-[width] duration-500 ease-out"
               style={{ width: `${progress}%` }}
             />
           </div>
 
-          {mailSteps.length > 0 && (
-            <StepGroup title="Emails & accounts" steps={mailSteps} />
-          )}
-          {siteSteps.length > 0 && (
-            <StepGroup title="Sites" steps={siteSteps} className="mt-2.5" />
-          )}
-          {otherSteps.length > 0 && (
-            <StepGroup
-              title="Also capturing"
-              steps={otherSteps}
-              className="mt-2.5"
-            />
-          )}
+          <div className="flex min-h-0 flex-1 flex-col justify-between gap-2">
+            {mailSteps.length > 0 && (
+              <StepGroup title="Emails & accounts" steps={mailSteps} />
+            )}
+            {siteSteps.length > 0 && (
+              <StepGroup title="Sites" steps={siteSteps} />
+            )}
+            {otherSteps.length > 0 && (
+              <StepGroup title="Also capturing" steps={otherSteps} />
+            )}
+          </div>
         </div>
       )}
     </div>
@@ -919,11 +920,11 @@ function StepGroup({
   className?: string;
 }) {
   return (
-    <div className={className}>
-      <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+    <div className={cn("flex min-h-0 flex-1 flex-col", className)}>
+      <p className="mb-1 shrink-0 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
         {title}
       </p>
-      <ul className="space-y-1">
+      <ul className="flex min-h-0 flex-1 flex-col justify-evenly">
         {steps.map((step) => (
           <SyncStepRow key={step.id} step={step} />
         ))}
@@ -932,12 +933,35 @@ function StepGroup({
   );
 }
 
+function SiteStepIcon({ src, cropTop }: { src: string; cropTop?: boolean }) {
+  if (cropTop) {
+    return (
+      <span className="relative mt-0.5 h-5 w-5 shrink-0 overflow-hidden rounded-sm bg-black">
+        <img
+          src={src}
+          alt=""
+          className="absolute inset-x-0 top-0 h-[170%] w-full object-cover object-top"
+        />
+      </span>
+    );
+  }
+  return (
+    <img
+      src={src}
+      alt=""
+      width={20}
+      height={20}
+      className="mt-0.5 h-5 w-5 shrink-0 rounded-sm object-contain"
+    />
+  );
+}
+
 function SyncStepRow({ step }: { step: SyncStep }) {
   const Icon = step.icon;
   return (
     <li
       className={cn(
-        "flex items-start gap-2 rounded-lg px-2 py-1.5 transition-colors",
+        "flex items-center gap-2 rounded-lg px-2 py-0.5 transition-colors",
         step.status === "running" && "bg-muted/60",
         step.status === "done" && "bg-transparent",
         step.status === "failed" && "bg-destructive/5"
@@ -945,13 +969,7 @@ function SyncStepRow({ step }: { step: SyncStep }) {
     >
       <StatusGlyph status={step.status} />
       {step.imageUrl ? (
-        <img
-          src={step.imageUrl}
-          alt=""
-          width={16}
-          height={16}
-          className="mt-0.5 h-4 w-4 shrink-0 rounded-sm"
-        />
+        <SiteStepIcon src={step.imageUrl} cropTop={step.imageCropTop} />
       ) : Icon ? (
         <Icon
           className={cn(
@@ -964,11 +982,14 @@ function SyncStepRow({ step }: { step: SyncStep }) {
         <div className="flex items-baseline justify-between gap-2">
           <p
             className={cn(
-              "truncate text-xs font-medium",
+              "min-w-0 truncate text-xs font-medium",
               step.status === "pending" && "text-muted-foreground"
             )}
           >
             {step.label}
+            {step.detail ? (
+              <span className="ml-1.5 font-normal text-muted-foreground">{step.detail}</span>
+            ) : null}
           </p>
           {step.resultText && step.status !== "running" && (
             <p
@@ -983,11 +1004,6 @@ function SyncStepRow({ step }: { step: SyncStep }) {
             </p>
           )}
         </div>
-        {step.detail && (
-          <p className="truncate text-[10px] text-muted-foreground">
-            {step.detail}
-          </p>
-        )}
         {step.status === "running" && (
           <div className="mt-1 h-0.5 overflow-hidden rounded-full bg-muted">
             <div className="h-full w-1/2 animate-[jos-sync-slide_1.1s_ease-in-out_infinite] rounded-full bg-foreground/50" />
