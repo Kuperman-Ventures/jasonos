@@ -6,6 +6,8 @@ import {
   createPublicServiceRoleClient,
   createServiceRoleClient,
 } from "@/lib/supabase/server";
+import { watchContact } from "@/lib/apollo-watch";
+import { isQueueIntent } from "@/lib/apollo-watch-rules";
 import type { Track, Verb } from "@/lib/types";
 import type {
   Intent,
@@ -54,6 +56,14 @@ export async function setContactTriage(input: {
   });
 
   if (artifactErr) return { ok: false, error: artifactErr.message };
+
+  if (isQueueIntent(input.intent)) {
+    try {
+      await watchContact(input.contactId, "added to the outreach queue");
+    } catch (error) {
+      console.error("[apollo-watch]", error instanceof Error ? error.message : String(error));
+    }
+  }
 
   revalidatePath("/runner/triage");
   revalidatePath("/reconnect");

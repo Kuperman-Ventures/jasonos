@@ -32,12 +32,21 @@ export type TrafficProspect = {
   topPaths: { path: string; visits: number }[];
 };
 
+export type TrafficWatch = {
+  watchedCount: number;
+  capWarning: string | null;
+  labelUrl: string | null;
+  apolloOnly: { name: string; domain: string | null }[];
+};
+
 export function TrafficDashboard({
   view,
   prospects = [],
+  watch = null,
 }: {
   view: TrafficView;
   prospects?: TrafficProspect[];
+  watch?: TrafficWatch | null;
 }) {
   if (view.empty) {
     return (
@@ -51,7 +60,7 @@ export function TrafficDashboard({
             </p>
           </CardContent>
         </Card>
-        <ProspectsCard prospects={prospects} />
+        <ProspectsCard prospects={prospects} watch={watch} />
       </div>
     );
   }
@@ -195,12 +204,18 @@ export function TrafficDashboard({
           );
         })}
       </div>
-      <ProspectsCard prospects={prospects} />
+      <ProspectsCard prospects={prospects} watch={watch} />
     </div>
   );
 }
 
-function ProspectsCard({ prospects }: { prospects: TrafficProspect[] }) {
+function ProspectsCard({
+  prospects,
+  watch,
+}: {
+  prospects: TrafficProspect[];
+  watch?: TrafficWatch | null;
+}) {
   return (
     <Card>
       <CardHeader>
@@ -210,7 +225,8 @@ function ProspectsCard({ prospects }: { prospects: TrafficProspect[] }) {
           on those lists are not shown.
         </CardDescription>
       </CardHeader>
-      <CardContent>
+      <CardContent className="space-y-4">
+        {watch ? <WatchSummary watch={watch} /> : null}
         {prospects.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             None of those accounts visited in the last 7 days.
@@ -239,6 +255,40 @@ function ProspectsCard({ prospects }: { prospects: TrafficProspect[] }) {
         )}
       </CardContent>
     </Card>
+  );
+}
+
+function WatchSummary({ watch }: { watch: TrafficWatch }) {
+  return (
+    <div className="space-y-3 text-sm">
+      <p>
+        {watch.watchedCount.toLocaleString("en-US")} accounts on the Website watch list.
+        {watch.labelUrl ? (
+          <>
+            {" "}
+            <a href={watch.labelUrl} className="underline" target="_blank" rel="noreferrer">
+              Open the list in Apollo
+            </a>
+          </>
+        ) : null}
+      </p>
+      {watch.capWarning ? <p className="text-amber-700">{watch.capWarning}</p> : null}
+      <div>
+        <h3 className="text-xs font-medium text-muted-foreground">Watched in Apollo only</h3>
+        {watch.apolloOnly.length === 0 ? (
+          <p className="mt-1 text-muted-foreground">None. Every labeled account is one JasonOS is watching.</p>
+        ) : (
+          <ul className="mt-1 space-y-1">
+            {watch.apolloOnly.map((company) => (
+              <li key={`${company.name}-${company.domain ?? ""}`}>
+                {company.name}
+                {company.domain ? <span className="text-muted-foreground"> · {company.domain}</span> : null}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
   );
 }
 

@@ -244,6 +244,12 @@ export async function addTodo(input: {
     .select("id,track,title,notes,due_date,state,created_at")
     .single();
   if (error) throw new Error(error.message);
+  try {
+    const { watchNamedCompanies } = await import("@/lib/apollo-watch");
+    await watchNamedCompanies(track, `${input.title} ${input.notes ?? ""}`, "advisor to-do names the company");
+  } catch (watchError) {
+    console.error("[apollo-watch]", watchError instanceof Error ? watchError.message : String(watchError));
+  }
   await recordUserAction({
     verb: "Added",
     area: "To-do",
@@ -354,6 +360,16 @@ export async function addActionCard(input: {
     .select("id,track,module,title,subtitle,why_now,state,created_at")
     .single();
   if (error) throw new Error(error.message);
+  try {
+    const { watchNamedCompanies } = await import("@/lib/apollo-watch");
+    await watchNamedCompanies(
+      track,
+      `${input.title} ${input.subtitle ?? ""}`,
+      "advisor action card names the company"
+    );
+  } catch (watchError) {
+    console.error("[apollo-watch]", watchError instanceof Error ? watchError.message : String(watchError));
+  }
   await recordUserAction({
     verb: "Added",
     area: "Card",

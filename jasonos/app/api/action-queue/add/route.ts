@@ -67,6 +67,12 @@ export async function POST(req: Request) {
     };
     const { data, error } = await sb.from("cards").insert(insertable).select("*").single();
     if (error) throw error;
+    try {
+      const { watchNamedCompanies } = await import("@/lib/apollo-watch");
+      await watchNamedCompanies(p.track, `${p.title} ${p.subtitle ?? ""}`, "advisor action card names the company");
+    } catch (watchError) {
+      console.error("[apollo-watch]", watchError instanceof Error ? watchError.message : String(watchError));
+    }
     return NextResponse.json({ ok: true, persisted: true, card: data });
   } catch (err) {
     console.error("[/api/action-queue/add] insert failed:", err);
