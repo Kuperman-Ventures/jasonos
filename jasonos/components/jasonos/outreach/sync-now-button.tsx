@@ -7,6 +7,7 @@ import {
   useState,
   type ComponentType,
 } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
@@ -48,7 +49,7 @@ import {
 } from "@/lib/outreach/suggested-scan";
 import { cn } from "@/lib/utils";
 import type { OutreachSyncSnapshot } from "@/lib/outreach/data";
-import { siteFaviconCropsTop, siteFaviconUrl } from "@/lib/site-traffic/sites";
+import { siteFaviconUrl } from "@/lib/site-traffic/sites";
 import {
   trafficPanelSteps,
   trafficSyncPatches,
@@ -69,8 +70,6 @@ type SyncStep = {
   group: "mail" | "other" | "sites";
   icon?: ComponentType<{ className?: string }>;
   imageUrl?: string;
-  /** Tall logo: show the mark at the top instead of shrinking the whole wordmark. */
-  imageCropTop?: boolean;
   status: StepStatus;
   resultText?: string;
 };
@@ -201,7 +200,6 @@ export function SyncNowButton({ initial = [] }: SyncNowButtonProps) {
         detail: step.detail,
         group: "sites" as const,
         imageUrl: siteFaviconUrl(step.host),
-        imageCropTop: siteFaviconCropsTop(step.host),
         status: "running" as const,
       }));
 
@@ -858,9 +856,11 @@ export function SyncNowButton({ initial = [] }: SyncNowButtonProps) {
         </span>
       </Button>
 
-      {panelOpen && steps.length > 0 && (
+      {panelOpen && steps.length > 0 && typeof document !== "undefined"
+        ? createPortal(
         <div
-          className="fixed top-[4.25rem] right-4 bottom-3 z-50 flex w-[24rem] origin-top-right animate-in fade-in-0 zoom-in-95 flex-col rounded-xl border bg-popover p-3 text-popover-foreground shadow-lg ring-1 ring-foreground/10"
+          className="fixed right-4 z-[80] flex w-[min(28rem,calc(100vw-2rem))] flex-col rounded-xl border bg-popover p-3 text-popover-foreground shadow-lg ring-1 ring-foreground/10"
+          style={{ top: "4.25rem", height: "calc(100dvh - 5rem)" }}
           role="status"
           aria-live="polite"
         >
@@ -893,7 +893,7 @@ export function SyncNowButton({ initial = [] }: SyncNowButtonProps) {
             />
           </div>
 
-          <div className="flex min-h-0 flex-1 flex-col justify-between gap-2">
+          <div className="flex min-h-0 flex-1 flex-col justify-evenly">
             {mailSteps.length > 0 && (
               <StepGroup title="Emails & accounts" steps={mailSteps} />
             )}
@@ -904,8 +904,10 @@ export function SyncNowButton({ initial = [] }: SyncNowButtonProps) {
               <StepGroup title="Also capturing" steps={otherSteps} />
             )}
           </div>
-        </div>
-      )}
+        </div>,
+        document.body
+      )
+        : null}
     </div>
   );
 }
@@ -920,11 +922,11 @@ function StepGroup({
   className?: string;
 }) {
   return (
-    <div className={cn("flex min-h-0 flex-1 flex-col", className)}>
-      <p className="mb-1 shrink-0 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+    <div className={cn("shrink-0", className)}>
+      <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
         {title}
       </p>
-      <ul className="flex min-h-0 flex-1 flex-col justify-evenly">
+      <ul className="flex flex-col">
         {steps.map((step) => (
           <SyncStepRow key={step.id} step={step} />
         ))}
@@ -933,25 +935,14 @@ function StepGroup({
   );
 }
 
-function SiteStepIcon({ src, cropTop }: { src: string; cropTop?: boolean }) {
-  if (cropTop) {
-    return (
-      <span className="relative mt-0.5 h-5 w-5 shrink-0 overflow-hidden rounded-sm bg-black">
-        <img
-          src={src}
-          alt=""
-          className="absolute inset-x-0 top-0 h-[170%] w-full object-cover object-top"
-        />
-      </span>
-    );
-  }
+function SiteStepIcon({ src }: { src: string }) {
   return (
     <img
       src={src}
       alt=""
       width={20}
       height={20}
-      className="mt-0.5 h-5 w-5 shrink-0 rounded-sm object-contain"
+      className="h-5 w-5 shrink-0 rounded-sm object-contain"
     />
   );
 }
@@ -969,7 +960,7 @@ function SyncStepRow({ step }: { step: SyncStep }) {
     >
       <StatusGlyph status={step.status} />
       {step.imageUrl ? (
-        <SiteStepIcon src={step.imageUrl} cropTop={step.imageCropTop} />
+        <SiteStepIcon src={step.imageUrl} />
       ) : Icon ? (
         <Icon
           className={cn(

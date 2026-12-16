@@ -68,7 +68,7 @@ export function trafficSyncPatches(body: TrafficSyncBody | null, httpOk: boolean
       return {
         id: `traffic:${site.id}`,
         status: "done" as const,
-        resultText: row.warning ? shortTrafficError(row.warning) : `${row.rows ?? 0} rows`,
+        resultText: `${row.rows ?? 0} rows`,
       };
     }
     if (row?.error) {

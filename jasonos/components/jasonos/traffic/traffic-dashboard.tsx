@@ -14,7 +14,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { TRAFFIC_EMPTY_MESSAGE } from "@/lib/site-traffic/copy";
 import type { TrafficChange, TrafficRank, TrafficView } from "@/lib/site-traffic/aggregate";
-import { siteFaviconCropsTop, siteFaviconUrl, type SiteId } from "@/lib/site-traffic/sites";
+import { siteFaviconUrl, type SiteId } from "@/lib/site-traffic/sites";
 import { useState } from "react";
 
 const LOOK: Record<SiteId, { color: string; tint: string; mark: string }> = {
@@ -220,25 +220,14 @@ function SiteMark({ host, color, fallback }: { host: string; color: string; fall
       className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-lg bg-white"
       style={{ boxShadow: `inset 0 0 0 2px ${color}` }}
     >
-      {siteFaviconCropsTop(host) ? (
-        <span className="relative h-8 w-8 overflow-hidden">
-          <img
-            src={siteFaviconUrl(host)}
-            alt=""
-            className="absolute inset-x-0 top-0 h-[170%] w-full object-cover object-top"
-            onError={() => setBroken(true)}
-          />
-        </span>
-      ) : (
-        <img
-          src={siteFaviconUrl(host)}
-          alt=""
-          width={28}
-          height={28}
-          className="h-7 w-7 object-contain"
-          onError={() => setBroken(true)}
-        />
-      )}
+      <img
+        src={siteFaviconUrl(host)}
+        alt=""
+        width={28}
+        height={28}
+        className="h-7 w-7 object-contain"
+        onError={() => setBroken(true)}
+      />
     </span>
   );
 }
