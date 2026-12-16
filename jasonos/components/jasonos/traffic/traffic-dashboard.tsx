@@ -14,7 +14,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { TRAFFIC_EMPTY_MESSAGE } from "@/lib/site-traffic/copy";
 import type { TrafficChange, TrafficRank, TrafficView } from "@/lib/site-traffic/aggregate";
-import type { SiteId } from "@/lib/site-traffic/sites";
+import { siteFaviconUrl, type SiteId } from "@/lib/site-traffic/sites";
+import { useState } from "react";
 
 const LOOK: Record<SiteId, { color: string; tint: string; mark: string }> = {
   ka: { color: "#0b7a3e", tint: "#d6f0da", mark: "KA" },
@@ -121,12 +122,7 @@ export function TrafficDashboard({ view }: { view: TrafficView }) {
               <div className="h-2 w-full" style={{ backgroundColor: look.color }} />
               <CardHeader>
                 <div className="flex items-start gap-3">
-                  <span
-                    className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-sm font-extrabold text-white"
-                    style={{ backgroundColor: look.color }}
-                  >
-                    {look.mark}
-                  </span>
+                  <SiteMark host={site.host} color={look.color} fallback={look.mark} />
                   <div className="min-w-0">
                     <CardTitle>{site.label}</CardTitle>
                     <CardDescription>{site.host}</CardDescription>
@@ -204,6 +200,35 @@ function Spark({ points, color }: { points: number[]; color: string }) {
       <path d={fill} fill={color} opacity={0.18} />
       <path d={line} fill="none" stroke={color} strokeWidth="2.5" strokeLinejoin="round" />
     </svg>
+  );
+}
+
+function SiteMark({ host, color, fallback }: { host: string; color: string; fallback: string }) {
+  const [broken, setBroken] = useState(false);
+  if (broken) {
+    return (
+      <span
+        className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-sm font-extrabold text-white"
+        style={{ backgroundColor: color }}
+      >
+        {fallback}
+      </span>
+    );
+  }
+  return (
+    <span
+      className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-lg bg-white"
+      style={{ boxShadow: `inset 0 0 0 2px ${color}` }}
+    >
+      <img
+        src={siteFaviconUrl(host)}
+        alt=""
+        width={28}
+        height={28}
+        className="h-7 w-7"
+        onError={() => setBroken(true)}
+      />
+    </span>
   );
 }
 
