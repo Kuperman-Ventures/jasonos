@@ -5,7 +5,7 @@ import {
   type AnalyticsQuery,
   type VisitAggregateRow,
 } from "@/lib/site-traffic/query";
-import { TRAFFIC_SITES, type SiteId, type TrafficSite } from "@/lib/site-traffic/sites";
+import { collectedSites, type SiteId, type TrafficSite } from "@/lib/site-traffic/sites";
 
 export const SYNC_DAYS = 7;
 export const BREAKDOWN_LIMIT = 25;
@@ -83,7 +83,7 @@ export async function buildSyncRows(
 ): Promise<{ rows: TrafficRow[]; sites: SiteSyncResult[] }> {
   const days = recentDays(today, SYNC_DAYS);
   const settled = await Promise.all(
-    TRAFFIC_SITES.map(async (site) => {
+    collectedSites().map(async (site) => {
       try {
         const flags = { utmSkipped: false };
         const rows = collapse(await rowsForSite(source, site, days, flags));
@@ -119,7 +119,7 @@ export async function buildSyncRows(
 
 async function rowsForSite(
   source: AnalyticsSource,
-  site: TrafficSite,
+  site: TrafficSite & { projectId: string },
   days: string[],
   flags: { utmSkipped: boolean }
 ): Promise<TrafficRow[]> {
@@ -201,7 +201,7 @@ async function guard(
 
 async function pairRows(
   source: AnalyticsSource,
-  site: TrafficSite,
+  site: TrafficSite & { projectId: string },
   day: string,
   field: "utmMedium" | "utmCampaign",
   dimension: TrafficDimension

@@ -55,7 +55,7 @@ describe("site traffic sync rows", () => {
 
     const built = await buildSyncRows(source, "2026-12-15");
     assert.equal(built.sites.every((site) => site.ok), true);
-    assert.equal(built.sites.map((site) => site.site).join(","), "ka,book,refactor");
+    assert.equal(built.sites.map((site) => site.site).join(","), "ka,book,refactor,toolbox,college");
 
     const filters = new Map<string, Set<string>>();
     for (const call of calls) {

@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import {
+  Area,
+  AreaChart,
   CartesianGrid,
-  Line,
-  LineChart,
   ResponsiveContainer,
   Tooltip as ChartTooltip,
   XAxis,
@@ -16,10 +16,12 @@ import { TRAFFIC_EMPTY_MESSAGE } from "@/lib/site-traffic/copy";
 import type { TrafficChange, TrafficRank, TrafficView } from "@/lib/site-traffic/aggregate";
 import type { SiteId } from "@/lib/site-traffic/sites";
 
-const LINE: Record<SiteId, string> = {
-  ka: "#1E6B3C",
-  book: "#2E75B6",
-  refactor: "#9B6BAE",
+const LOOK: Record<SiteId, { color: string; tint: string; mark: string }> = {
+  ka: { color: "#0b7a3e", tint: "#d6f0da", mark: "KA" },
+  book: { color: "#0088b0", tint: "#e9f8ff", mark: "AI" },
+  refactor: { color: "#854ece", tint: "#ece2ff", mark: "RS" },
+  toolbox: { color: "#d55c13", tint: "#ffe0d2", mark: "AT" },
+  college: { color: "#d6006c", tint: "#fff1f4", mark: "CD" },
 };
 
 export function TrafficDashboard({ view }: { view: TrafficView }) {
@@ -37,28 +39,49 @@ export function TrafficDashboard({ view }: { view: TrafficView }) {
     );
   }
 
+  const plotted = view.sites.filter((site) => site.collecting);
+
   return (
     <div className="space-y-6">
-      <Card>
+      <Card className="pt-0">
+        <div
+          className="h-2 w-full"
+          style={{
+            background:
+              "linear-gradient(90deg, #0b7a3e 0%, #0088b0 28%, #854ece 52%, #d55c13 76%, #d6006c 100%)",
+          }}
+        />
         <CardHeader>
           <CardTitle>Daily visitors</CardTitle>
           <CardDescription>Last {view.days} days</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
-          <div className="flex flex-wrap gap-4 text-xs text-muted-foreground">
-            {view.sites.map((site) => (
-              <span key={site.site} className="inline-flex items-center gap-1.5">
+          <div className="flex flex-wrap gap-2 text-xs">
+            {plotted.map((site) => (
+              <span
+                key={site.site}
+                className="inline-flex items-center gap-1.5 rounded-full px-2 py-1 font-medium"
+                style={{ backgroundColor: LOOK[site.site].tint, color: LOOK[site.site].color }}
+              >
                 <span
-                  className="inline-block h-2 w-2 rounded-full"
-                  style={{ backgroundColor: LINE[site.site] }}
+                  className="inline-block h-2.5 w-2.5 rounded-full"
+                  style={{ backgroundColor: LOOK[site.site].color }}
                 />
                 {site.label}
               </span>
             ))}
           </div>
-          <div className="h-40 w-full">
+          <div className="h-52 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={view.chart} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+              <AreaChart data={view.chart} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                <defs>
+                  {plotted.map((site) => (
+                    <linearGradient key={site.site} id={`traffic-${site.site}`} x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor={LOOK[site.site].color} stopOpacity={0.35} />
+                      <stop offset="100%" stopColor={LOOK[site.site].color} stopOpacity={0.02} />
+                    </linearGradient>
+                  ))}
+                </defs>
                 <CartesianGrid stroke="var(--jos-line)" vertical={false} />
                 <XAxis
                   dataKey="day"
@@ -71,57 +94,140 @@ export function TrafficDashboard({ view }: { view: TrafficView }) {
                   labelFormatter={(label) => String(label)}
                   formatter={(value, name) => [formatCount(Number(value)), siteName(view, String(name))]}
                 />
-                {view.sites.map((site) => (
-                  <Line
+                {plotted.map((site) => (
+                  <Area
                     key={site.site}
                     type="monotone"
                     dataKey={site.site}
                     name={site.site}
-                    stroke={LINE[site.site]}
-                    strokeWidth={2}
+                    stroke={LOOK[site.site].color}
+                    strokeWidth={2.5}
+                    fill={`url(#traffic-${site.site})`}
                     dot={false}
                   />
                 ))}
-              </LineChart>
+              </AreaChart>
             </ResponsiveContainer>
           </div>
         </CardContent>
       </Card>
 
-      <div className="grid gap-4 lg:grid-cols-3">
-        {view.sites.map((site) => (
-          <Card key={site.site}>
-            <CardHeader>
-              <CardTitle>{site.label}</CardTitle>
-              <CardDescription>{site.host}</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="grid grid-cols-2 gap-3">
-                <Metric label="Visitors · 7 days" value={site.visitors} change={site.visitorsChange} />
-                <Metric label="Pageviews · 7 days" value={site.pageviews} change={site.pageviewsChange} />
-                {site.newsletter != null ? (
-                  <Metric
-                    label="Newsletter signups · 7 days"
-                    value={site.newsletter}
-                    change={site.newsletterChange}
-                  />
-                ) : null}
-                {site.worksheets != null ? (
-                  <Metric
-                    label="Worksheet downloads · 7 days"
-                    value={site.worksheets}
-                    change={site.worksheetsChange}
-                  />
-                ) : null}
-              </div>
-              <RankTable title="Referrers · 30 days" rows={site.referrers} />
-              <SourceTable rows={site.sources} />
-              <RankTable title="Pages · 30 days" rows={site.pages} />
-            </CardContent>
-          </Card>
-        ))}
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        {view.sites.map((site) => {
+          const look = LOOK[site.site];
+          const series = view.chart.map((point) => point[site.site]);
+          return (
+            <Card key={site.site} className="pt-0">
+              <div className="h-2 w-full" style={{ backgroundColor: look.color }} />
+              <CardHeader>
+                <div className="flex items-start gap-3">
+                  <span
+                    className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-sm font-extrabold text-white"
+                    style={{ backgroundColor: look.color }}
+                  >
+                    {look.mark}
+                  </span>
+                  <div className="min-w-0">
+                    <CardTitle>{site.label}</CardTitle>
+                    <CardDescription>{site.host}</CardDescription>
+                  </div>
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                {site.collecting ? (
+                  <>
+                    <Spark points={series.slice(-14)} color={look.color} />
+                    <div className="grid grid-cols-2 gap-3">
+                      <Metric
+                        label="Visitors · 7 days"
+                        value={site.visitors}
+                        change={site.visitorsChange}
+                        tint={look.tint}
+                      />
+                      <Metric
+                        label="Pageviews · 7 days"
+                        value={site.pageviews}
+                        change={site.pageviewsChange}
+                        tint={look.tint}
+                      />
+                      {site.newsletter != null ? (
+                        <Metric
+                          label="Newsletter signups · 7 days"
+                          value={site.newsletter}
+                          change={site.newsletterChange}
+                          tint={look.tint}
+                        />
+                      ) : null}
+                      {site.worksheets != null ? (
+                        <Metric
+                          label="Worksheet downloads · 7 days"
+                          value={site.worksheets}
+                          change={site.worksheetsChange}
+                          tint={look.tint}
+                        />
+                      ) : null}
+                    </div>
+                    <RankTable title="Referrers · 30 days" rows={site.referrers} />
+                    <SourceTable rows={site.sources} />
+                    <RankTable title="Pages · 30 days" rows={site.pages} />
+                    {site.note ? <SiteNote note={site.note} /> : null}
+                  </>
+                ) : (
+                  <div className="space-y-3">
+                    <WaitingBars color={look.color} />
+                    <p className="text-sm leading-snug text-muted-foreground">{site.waiting}</p>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          );
+        })}
       </div>
     </div>
+  );
+}
+
+function Spark({ points, color }: { points: number[]; color: string }) {
+  if (points.length < 2) return null;
+  const max = Math.max(...points, 1);
+  const width = 240;
+  const height = 48;
+  const coords = points.map((value, index) => {
+    const x = (index / (points.length - 1)) * width;
+    const y = height - 4 - (value / max) * (height - 10);
+    return { x, y };
+  });
+  const line = coords.map((point, index) => `${index === 0 ? "M" : "L"}${point.x},${point.y}`).join(" ");
+  const fill = `${line} L${width},${height} L0,${height} Z`;
+  return (
+    <svg viewBox={`0 0 ${width} ${height}`} className="h-12 w-full" aria-hidden>
+      <path d={fill} fill={color} opacity={0.18} />
+      <path d={line} fill="none" stroke={color} strokeWidth="2.5" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function SiteNote({ note }: { note: string }) {
+  return <p className="text-xs leading-snug text-muted-foreground">{note}</p>;
+}
+
+function WaitingBars({ color }: { color: string }) {
+  const heights = [14, 22, 10, 28, 16, 24, 12];
+  return (
+    <svg viewBox="0 0 140 40" className="h-12 w-full" aria-hidden>
+      {heights.map((bar, index) => (
+        <rect
+          key={index}
+          x={8 + index * 18}
+          y={36 - bar}
+          width="10"
+          height={bar}
+          rx="2"
+          fill={color}
+          opacity={0.35 + (index % 3) * 0.15}
+        />
+      ))}
+    </svg>
   );
 }
 
@@ -129,15 +235,17 @@ function Metric({
   label,
   value,
   change,
+  tint,
 }: {
   label: string;
   value: number;
   change: TrafficChange | null;
+  tint: string;
 }) {
   return (
-    <div className="flex flex-col gap-0.5">
+    <div className="flex flex-col gap-0.5 rounded-lg px-2.5 py-2" style={{ backgroundColor: tint }}>
       <span className="text-[11px] text-muted-foreground">{label}</span>
-      <span className="text-sm font-semibold tabular-nums">{formatCount(value)}</span>
+      <span className="text-lg font-extrabold tabular-nums">{formatCount(value)}</span>
       <span className="text-[11px] text-muted-foreground">{formatChange(change)}</span>
     </div>
   );
