@@ -75,6 +75,10 @@ export const TRAFFIC_SITES: TrafficSite[] = [
   },
 ];
 
+export function siteFaviconUrl(host: string, size = 64): string {
+  return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=${size}`;
+}
+
 export function collectedSites(): Array<TrafficSite & { projectId: string }> {
   return TRAFFIC_SITES.filter((site): site is TrafficSite & { projectId: string } => site.projectId != null);
 }
