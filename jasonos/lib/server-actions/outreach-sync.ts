@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import {
-  searchGmailThreads,
+  GMAIL_SENT_SEARCH_PAGES,
+  searchGmailThreadPages,
   getGmailThread,
   listGmailDraftMessageIds,
 } from "@/lib/integrations/gmail";
@@ -366,6 +367,7 @@ export async function syncOutreachFromGmail(opts?: {
   let stagedTotal = 0;
   let provocationInserted = 0;
   const provocationWarnings: string[] = [];
+  const scanWarnings: string[] = [];
   const mailboxErrors: string[] = [];
   const mailboxReports: Array<Record<string, unknown>> = [];
 
@@ -406,20 +408,27 @@ export async function syncOutreachFromGmail(opts?: {
         console.error("[outreach-sync.gmail] draft list failed", err);
       }
 
-      const sent = await searchGmailThreads({
+      const sent = await searchGmailThreadPages({
         query: `in:sent ${GMAIL_EXCLUDE_DRAFTS_QUERY} after:${afterDate}`,
         pageSize: 100,
+        maxPages: GMAIL_SENT_SEARCH_PAGES,
         accessToken: token,
       });
-      const wraps = await searchGmailThreads({
+      const wraps = await searchGmailThreadPages({
         query: `from:${OUTLOOK_WRAP_EMAIL} ${GMAIL_EXCLUDE_DRAFTS_QUERY} after:${afterDate}`,
         pageSize: 100,
+        maxPages: GMAIL_SENT_SEARCH_PAGES,
         accessToken: token,
       });
-      const threads = dedupeThreadsById([...sent, ...wraps]);
+      if (sent.truncated || wraps.truncated) {
+        scanWarnings.push(
+          `${accountEmail}: Gmail sent search stopped before the last page. Some older threads were not read.`
+        );
+      }
+      const threads = dedupeThreadsById([...sent.threads, ...wraps.threads]);
+      const fullThreads = await fetchGmailThreads(threads, token);
 
-      for (const t of threads) {
-        const full = await getGmailThread(t.id, token);
+      for (const full of fullThreads) {
         if (!full) continue;
 
         for (const m of full.messages) {
@@ -495,7 +504,7 @@ export async function syncOutreachFromGmail(opts?: {
                 m.snippet ||
                 (outbound ? "Email sent" : "Email received"),
               subject: m.subject ?? null,
-              thread_url: gmailThreadUrl(t.id),
+              thread_url: gmailThreadUrl(full.id),
             });
           }
         }
@@ -556,7 +565,7 @@ export async function syncOutreachFromGmail(opts?: {
     matchedTotal,
     skippedTotal,
     stagedTotal,
-    [...mailboxErrors, ...provocationWarnings]
+    [...mailboxErrors, ...provocationWarnings, ...scanWarnings]
   );
   if (provocationInserted) result.weeklyProvocations = provocationInserted;
   await log({
@@ -571,7 +580,7 @@ export async function syncOutreachFromGmail(opts?: {
     weeklyProvocations: provocationInserted,
     mailboxes: mailboxReports,
     errors: mailboxErrors,
-    warnings: provocationWarnings,
+    warnings: [...provocationWarnings, ...scanWarnings],
   });
   return result;
 }
@@ -1438,6 +1447,27 @@ function oneLine(value: string | null | undefined): string {
 
 function dedupeThreadsById<T extends { id: string }>(threads: T[]): T[] {
   return [...new Map(threads.map((t) => [t.id, t])).values()];
+}
+
+/** Open threads a few at a time so a full sent-mail scan stays inside the sync budget. */
+async function fetchGmailThreads(
+  threads: Array<{ id: string }>,
+  token: string
+): Promise<Array<Awaited<ReturnType<typeof getGmailThread>>>> {
+  const out: Array<Awaited<ReturnType<typeof getGmailThread>>> = new Array(
+    threads.length
+  );
+  let next = 0;
+  const workers = Array.from({ length: Math.min(4, threads.length) }, async () => {
+    while (next < threads.length) {
+      const index = next;
+      next += 1;
+      const thread = threads[index];
+      out[index] = thread ? await getGmailThread(thread.id, token) : null;
+    }
+  });
+  await Promise.all(workers);
+  return out;
 }
 
 function revalidatePaths() {

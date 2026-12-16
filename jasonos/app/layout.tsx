@@ -16,6 +16,10 @@ const hanken = Hanken_Grotesk({
   display: "swap",
 });
 
+// Sync in the top bar reads every sent Gmail thread. That scan can run
+// longer than the default function limit on whichever page is open.
+export const maxDuration = 300;
+
 export const metadata: Metadata = {
   title: "JasonOS",
   description:
