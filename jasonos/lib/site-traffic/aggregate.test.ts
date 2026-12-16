@@ -79,6 +79,54 @@ describe("traffic dashboard aggregates", () => {
         dimension: "route",
         key: "/",
         value: 6,
+      }),
+      row({
+        day: "2026-12-14",
+        site: "ka",
+        metric: "pageviews",
+        dimension: "referrer",
+        key: "google.com",
+        value: 8,
+      }),
+      row({
+        day: "2026-12-14",
+        site: "ka",
+        metric: "pageviews",
+        dimension: "utm_source",
+        key: "newsletter",
+        value: 5,
+      }),
+      row({
+        day: "2026-12-14",
+        site: "ka",
+        metric: "pageviews",
+        dimension: "utm_medium",
+        key: `newsletter${PAIR_SEP}email`,
+        value: 5,
+      }),
+      row({
+        day: "2026-12-14",
+        site: "ka",
+        metric: "pageviews",
+        dimension: "utm_campaign",
+        key: `newsletter${PAIR_SEP}launch`,
+        value: 4,
+      }),
+      row({
+        day: "2026-12-14",
+        site: "ka",
+        metric: "pageviews",
+        dimension: "route",
+        key: "/",
+        value: 9,
+      }),
+      row({
+        day: "2026-12-14",
+        site: "book",
+        metric: "pageviews",
+        dimension: "route",
+        key: "/",
+        value: 4,
       })
     );
 
@@ -98,8 +146,10 @@ describe("traffic dashboard aggregates", () => {
     assert.equal(ka.sources[0]?.campaign, "launch");
     assert.equal(ka.pages[0]?.key, "/");
     assert.equal(view.chart.length, 30);
-    assert.equal(view.chart.at(-1)?.ka, 20);
+    assert.equal(view.chart.at(-1)?.ka, 40);
+    assert.equal(bookHome(view), 4);
     const book = view.sites.find((site) => site.site === "book");
+    assert.equal(book?.homepagePageviews, 4);
     assert.equal(book?.visitorsChange, null);
     assert.equal(ka.newsletter, 0);
     assert.equal(ka.worksheets, 0);
@@ -110,3 +160,7 @@ describe("traffic dashboard aggregates", () => {
     assert.equal(view.sites.find((site) => site.site === "college")?.waiting, null);
   });
 });
+
+function bookHome(view: { sites: Array<{ site: string; homepagePageviews: number | null }> }): number | null {
+  return view.sites.find((site) => site.site === "book")?.homepagePageviews ?? null;
+}

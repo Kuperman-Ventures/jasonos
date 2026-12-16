@@ -541,6 +541,10 @@ function MailAccountsCard({
           connectLabel="Connect Advisors Google"
           reconnectLabel="Reconnect Advisors Google"
         />
+        <p className="text-xs text-muted-foreground lg:col-span-3">
+          Reconnect Advisors Google and allow Google Analytics so the traffic dashboard can read
+          Kuperman Advisors and the book. Mail and calendar keep working if you skip that permission.
+        </p>
         <MailAccountRow
           id="personal-gmail"
           label="Personal Gmail"

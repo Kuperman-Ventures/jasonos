@@ -1,4 +1,4 @@
-/** Kuperman Ventures sites read by the Vercel Web Analytics sync. */
+/** Kuperman Ventures sites on the traffic dashboard. */
 
 export const VERCEL_ANALYTICS_TEAM_ID = "team_uFyCOeOfVhFupRzUagQzCYiI";
 
@@ -6,12 +6,18 @@ export const SITE_IDS = ["ka", "book", "refactor", "toolbox", "college"] as cons
 
 export type SiteId = (typeof SITE_IDS)[number];
 
+export type TrafficSource = "vercel" | "ga";
+
 export type TrafficSite = {
   id: SiteId;
   label: string;
   host: string;
   /** Null when the site is on the dashboard but visitors are not collected yet. */
   projectId: string | null;
+  /** Where the visit count comes from. */
+  source: TrafficSource;
+  /** GA4 measurement id. Null when this site is not read from Google Analytics. */
+  measurementId: string | null;
   /** OData filter. Null means the whole project. */
   filter: string | null;
   /** Newsletter signups and worksheet downloads. Only the advisor site and the book. */
@@ -28,26 +34,32 @@ export const TRAFFIC_SITES: TrafficSite[] = [
     label: "Kuperman Advisors",
     host: "kupermanadvisors.com",
     projectId: "prj_fAAZE7MpwJqFD6P51ZswYK1n18jW",
-    filter: "not startswith(route,'/book')",
+    source: "ga",
+    measurementId: "G-19KREJ3FDK",
+    filter: null,
     conversions: true,
     waiting: null,
-    note: null,
+    note: "Page views from Google Analytics. One page view is the visit. Collection started 16 Dec 2026.",
   },
   {
     id: "book",
     label: "The AI Architect Book",
     host: "theaiarchitectbook.com",
     projectId: "prj_fAAZE7MpwJqFD6P51ZswYK1n18jW",
-    filter: "startswith(route,'/book')",
+    source: "ga",
+    measurementId: "G-F466T1P0GG",
+    filter: null,
     conversions: true,
     waiting: null,
-    note: null,
+    note: "QR scans of the printed code are ordinary homepage page views. The code is https://theaiarchitectbook.com/ with no campaign tag, so a scan cannot be told apart from someone who typed that address.",
   },
   {
     id: "refactor",
     label: "Refactor Sprint",
     host: "refactorsprint.com",
     projectId: "prj_yvadst9QsfxC5BQS5QoorfCIL50P",
+    source: "vercel",
+    measurementId: null,
     filter: null,
     conversions: false,
     waiting: null,
@@ -58,6 +70,8 @@ export const TRAFFIC_SITES: TrafficSite[] = [
     label: "Agency ToolBox",
     host: "agencytoolbox.ai",
     projectId: "prj_FTXsfkGoGj7ZhXAkaemQaHxs3TkB",
+    source: "vercel",
+    measurementId: null,
     filter: null,
     conversions: false,
     waiting: null,
@@ -68,6 +82,8 @@ export const TRAFFIC_SITES: TrafficSite[] = [
     label: "College Dashboard",
     host: "collegedashboard.co",
     projectId: "prj_DPjkVdGgMvP6tii9ffmbxhUGfhZK",
+    source: "vercel",
+    measurementId: null,
     filter: null,
     conversions: false,
     waiting: null,
@@ -93,6 +109,20 @@ export function siteFaviconUrl(host: string): string {
 
 export function collectedSites(): Array<TrafficSite & { projectId: string }> {
   return TRAFFIC_SITES.filter((site): site is TrafficSite & { projectId: string } => site.projectId != null);
+}
+
+/** Sites whose visit count still comes from Vercel Web Analytics. */
+export function vercelVisitSites(): Array<TrafficSite & { projectId: string; source: "vercel" }> {
+  return collectedSites().filter(
+    (site): site is TrafficSite & { projectId: string; source: "vercel" } => site.source === "vercel"
+  );
+}
+
+export function gaSites(): Array<TrafficSite & { measurementId: string; source: "ga" }> {
+  return TRAFFIC_SITES.filter(
+    (site): site is TrafficSite & { measurementId: string; source: "ga" } =>
+      site.source === "ga" && Boolean(site.measurementId)
+  );
 }
 
 export function isSiteId(value: string | undefined): value is SiteId {

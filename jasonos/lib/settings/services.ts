@@ -312,7 +312,7 @@ export const SERVICE_DEFINITIONS: ServiceDefinition[] = [
     setup: "Token from Vercel → Account → Settings → Tokens, scoped to Kuperman Ventures",
     logoDomain: "vercel.com",
     description:
-      "Visitors, custom events, and request logs for the Traffic Dashboard. Paste a Kuperman Ventures token here. The daily sync reads this Settings key.",
+      "Visitors for Refactor Sprint, Agency ToolBox, and College Dashboard, plus signup and worksheet request logs. Kuperman Advisors and the book come from Google Analytics. Paste a Kuperman Ventures token here. The daily sync reads this Settings key.",
     features: ["Visitors", "Custom events", "Traffic Dashboard"],
     configurable: true,
     disconnectable: true,

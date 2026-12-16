@@ -24,7 +24,7 @@ import {
   watchAccountsDue,
 } from "@/lib/site-traffic/store";
 
-export type SourceName = "vercel" | "beehiiv" | "apollo";
+export type SourceName = "vercel" | "ga" | "beehiiv" | "apollo";
 
 export type SourceSyncResult = {
   source: SourceName;
@@ -44,16 +44,49 @@ export type SiteTrafficSyncResult = {
 };
 
 export async function syncSiteTraffic(today = etToday()): Promise<SiteTrafficSyncResult> {
+  const ga = await syncGa(today);
   const vercel = await syncVercel(today);
   const beehiiv = await syncBeehiiv(today);
   const apollo = await syncApollo(today);
-  const sources = [vercel, beehiiv, apollo];
+  const sources = [ga, vercel, beehiiv, apollo];
   return {
     ok: sources.every((source) => source.ok),
     upserted: sources.reduce((sum, source) => sum + source.upserted, 0),
-    sites: vercel.sites,
+    sites: [...ga.sites, ...vercel.sites],
     sources,
   };
+}
+
+async function syncGa(today: string): Promise<SourceSyncResult & { sites: SiteSyncResult[] }> {
+  try {
+    const { fetchGaRows } = await import("@/lib/site-traffic/ga");
+    const { clearGaVisitRows, gaSyncSucceeded, replaceGaVisitRows } = await import("@/lib/site-traffic/store");
+    const fetched = await fetchGaRows(today);
+    if (fetched.sites.every((site) => site.ok) && fetched.rows.length) {
+      const upserted = await replaceGaVisitRows(fetched.rows);
+      await markGaGrant(today);
+      return { source: "ga", ok: true, upserted, sites: fetched.sites };
+    }
+    if (!(await gaSyncSucceeded())) await clearGaVisitRows();
+    const error = fetched.error || "Google Analytics did not return the two site properties.";
+    return { source: "ga", ok: false, upserted: 0, sites: fetched.sites, error };
+  } catch (error) {
+    return {
+      source: "ga",
+      ok: false,
+      upserted: 0,
+      sites: [],
+      error: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+
+async function markGaGrant(today: string): Promise<void> {
+  try {
+    await markGrantInUse("google-analytics-sites", today);
+  } catch (error) {
+    console.error("[site-traffic] ga grant", error instanceof Error ? error.message : String(error));
+  }
 }
 
 async function syncVercel(
