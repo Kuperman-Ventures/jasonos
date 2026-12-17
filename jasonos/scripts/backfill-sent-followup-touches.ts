@@ -90,7 +90,12 @@ async function insertTouches(
       result.errors.push(`precheck: ${error.message}`);
       return result;
     }
-    for (const row of data ?? []) {
+    const rows = (data ?? []) as Array<{
+      source: string | null;
+      external_id: string | null;
+    }>;
+    for (const row of rows) {
+      if (!row.source || !row.external_id) continue;
       existingKeys.add(`${row.source}::${row.external_id}`);
     }
   }
@@ -117,7 +122,7 @@ async function insertTouches(
     if (!prev || prev < t.touched_at) latestByContact.set(t.contact_id, t.touched_at);
   }
   const contactIds = [...latestByContact.keys()];
-  const { data: contactRows, error: contactErr } = await client
+  const { data: contactData, error: contactErr } = await client
     .from("contacts")
     .select(
       "id, cadence_interval, last_touch_date, cadence_stage, next_touch_is_manual"
@@ -128,15 +133,22 @@ async function insertTouches(
     return result;
   }
 
-  for (const row of contactRows ?? []) {
-    const newest = latestByContact.get(row.id as string);
+  const contactRows = (contactData ?? []) as Array<{
+    id: string;
+    cadence_interval: string | null;
+    last_touch_date: string | null;
+    cadence_stage: string | null;
+    next_touch_is_manual: boolean | null;
+  }>;
+
+  for (const row of contactRows) {
+    const newest = latestByContact.get(row.id);
     if (!newest) continue;
     const newestDate = etYmd(newest);
-    const existingLast = (row.last_touch_date as string | null) ?? null;
+    const existingLast = row.last_touch_date;
     if (existingLast && existingLast >= newestDate) continue;
 
-    const cadence =
-      (row.cadence_interval as CadenceInterval | null) ?? "none";
+    const cadence = (row.cadence_interval as CadenceInterval | null) ?? "none";
     const latestTouch = fresh
       .filter((t) => t.contact_id === row.id)
       .reduce<ContactTouchInput | null>((acc, cur) => {
@@ -148,7 +160,7 @@ async function insertTouches(
       last_touch_date: newestDate,
       last_touch_channel: latestTouch?.channel ?? null,
       next_touch_is_manual: false,
-      cadence_stage: (row.cadence_stage as string | null) ?? "initial",
+      cadence_stage: row.cadence_stage ?? "initial",
     };
     if (cadence !== "none") {
       const anchor = new Date(`${newestDate}T00:00:00`);
