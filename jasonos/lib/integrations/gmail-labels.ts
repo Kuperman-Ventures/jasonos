@@ -96,3 +96,9 @@ export function gmailTouchMailboxKind(
 
 /** Appended to Gmail search queries so draft threads are not preferred hits. */
 export const GMAIL_EXCLUDE_DRAFTS_QUERY = "-in:drafts";
+
+/**
+ * Outbound mail Jason actually sent. `in:sent` misses messages after Gmail
+ * drops the SENT label; `from:me` still finds them. Drafts stay excluded.
+ */
+export const GMAIL_SENT_MAIL_QUERY = `from:me ${GMAIL_EXCLUDE_DRAFTS_QUERY} -in:chats`;

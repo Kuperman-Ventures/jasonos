@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   GMAIL_EXCLUDE_DRAFTS_QUERY,
+  GMAIL_SENT_MAIL_QUERY,
   gmailTouchExternalIdMatches,
   gmailTouchMailboxKind,
   isGmailDraftMessage,
@@ -143,5 +144,11 @@ describe("gmailTouchMailboxKind", () => {
 describe("GMAIL_EXCLUDE_DRAFTS_QUERY", () => {
   it("is the Gmail search fragment", () => {
     assert.equal(GMAIL_EXCLUDE_DRAFTS_QUERY, "-in:drafts");
+  });
+});
+
+describe("GMAIL_SENT_MAIL_QUERY", () => {
+  it("reads outbound mail even after Gmail drops the SENT label", () => {
+    assert.equal(GMAIL_SENT_MAIL_QUERY, "from:me -in:drafts -in:chats");
   });
 });

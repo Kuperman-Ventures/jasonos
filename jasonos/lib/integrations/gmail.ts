@@ -28,7 +28,11 @@ import {
   isCalendarInviteSubject,
   isCalendarProxyAddress,
 } from "@/lib/outreach/mail-noise";
-import { GMAIL_EXCLUDE_DRAFTS_QUERY, shouldCountGmailMessageForTouch } from "@/lib/integrations/gmail-labels";
+import {
+  GMAIL_EXCLUDE_DRAFTS_QUERY,
+  GMAIL_SENT_MAIL_QUERY,
+  shouldCountGmailMessageForTouch,
+} from "@/lib/integrations/gmail-labels";
 import { collectGmailThreadPages } from "@/lib/integrations/gmail-thread-pages";
 import {
   buildHtmlRawMessage,
@@ -522,8 +526,8 @@ export async function listRecentCounterparties(opts?: {
   }
 }
 
-export const SENT_FOLLOWUP_SCAN_MAX = 200;
-export const MEETING_FOLLOWUP_SENT_SCAN_MAX = 400;
+export const SENT_FOLLOWUP_SCAN_MAX = 1000;
+export const MEETING_FOLLOWUP_SENT_SCAN_MAX = 1000;
 
 /**
  * Sent mail from every connected Google mailbox (Advisors + personal).
@@ -546,7 +550,7 @@ export async function listGoogleSentMailHits(opts?: {
     try {
       const messages = await listMessageIds(
         token,
-        `in:sent -in:drafts -in:chats after:${after}`,
+        `${GMAIL_SENT_MAIL_QUERY} after:${after}`,
         max
       );
       const detailed = await mapWithConcurrency(messages, 4, (m) =>
@@ -622,7 +626,7 @@ export async function listSentRecipientTouches(opts?: {
     try {
       const messages = await listMessageIds(
         token,
-        `in:sent -in:drafts -in:chats after:${after}`,
+        `${GMAIL_SENT_MAIL_QUERY} after:${after}`,
         max
       );
       const detailed = await mapWithConcurrency(messages, 4, (m) =>
