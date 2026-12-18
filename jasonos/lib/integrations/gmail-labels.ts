@@ -33,18 +33,19 @@ export function isGmailScheduledMessage(msg: {
 
 /**
  * Whether this message should count as a completed mail touch.
- * Gmail stamps INBOX or SENT on real mail. No labels, a DRAFT label, or a
- * scheduled send that has not landed in Sent means the message was not sent.
- * Outbound mail counts only with SENT. A draft reply sitting in a Sent
- * thread must not look like a send, even when Gmail omitted the labels.
+ * Drafts and unsent scheduled mail do not count. Outbound mail with labels
+ * must include SENT. Gmail sometimes returns a real send with no labels at
+ * all; those still count, because open drafts keep the DRAFT label and
+ * discarded drafts 404. Inbound mail still needs labels so unlabeled junk
+ * does not look like a reply.
  */
 export function shouldCountGmailMessageForTouch(msg: {
   labelIds?: string[] | null;
   fromMe: boolean;
 }): boolean {
-  if (!msg.labelIds?.length) return false;
   if (isGmailDraftMessage(msg)) return false;
   if (isGmailScheduledMessage(msg) && !isGmailSentMessage(msg)) return false;
+  if (!msg.labelIds?.length) return msg.fromMe;
   if (msg.fromMe && !isGmailSentMessage(msg)) return false;
   return true;
 }

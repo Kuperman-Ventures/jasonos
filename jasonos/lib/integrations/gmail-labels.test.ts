@@ -71,10 +71,14 @@ describe("shouldCountGmailMessageForTouch", () => {
     );
   });
 
-  it("does not count outbound mail when Gmail omitted labels", () => {
+  it("counts outbound mail when Gmail omitted labels", () => {
     assert.equal(
       shouldCountGmailMessageForTouch({ fromMe: true }),
-      false
+      true
+    );
+    assert.equal(
+      shouldCountGmailMessageForTouch({ labelIds: [], fromMe: true }),
+      true
     );
   });
 

@@ -148,9 +148,15 @@ export function qualifySentMessage(msg: {
 }): { ok: true; recipients: MailAddress[]; toLine: string } | { ok: false } {
   if (isGmailDraftMessage(msg)) return { ok: false };
   if (isGmailScheduledMessage(msg) && !isGmailSentMessage(msg)) return { ok: false };
-  // Gmail callers pass labelIds, and an empty list is not Sent. Outlook
-  // callers omit the field because they already read Sent Items.
-  if (Array.isArray(msg.labelIds) && !isGmailSentMessage(msg)) return { ok: false };
+  // Outlook callers omit labels because they already read Sent Items.
+  // Gmail sometimes returns a real send with an empty label list.
+  if (
+    Array.isArray(msg.labelIds) &&
+    msg.labelIds.length > 0 &&
+    !isGmailSentMessage(msg)
+  ) {
+    return { ok: false };
+  }
   if (isCalendarInviteSubject(msg.subject)) return { ok: false };
   const recipients = externalRecipients(msg.to, msg.cc);
   if (!recipients.length) return { ok: false };

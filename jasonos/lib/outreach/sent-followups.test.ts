@@ -104,7 +104,7 @@ describe("qualifySentMessage", () => {
         labelIds: [],
         to: "Ada <ada@example.com>",
       }).ok,
-      false
+      true
     );
     assert.equal(
       qualifySentMessage({
