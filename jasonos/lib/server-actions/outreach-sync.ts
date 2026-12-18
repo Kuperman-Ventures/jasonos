@@ -9,6 +9,7 @@ import {
 } from "@/lib/integrations/gmail";
 import {
   GMAIL_EXCLUDE_DRAFTS_QUERY,
+  GMAIL_SENT_MAIL_QUERY,
   isGmailDraftMessage,
   shouldCountGmailMessageForTouch,
 } from "@/lib/integrations/gmail-labels";
@@ -396,7 +397,7 @@ export async function syncOutreachFromGmail(opts?: {
     }
 
     try {
-      // Preload open drafts so a draft reply inside an in:sent thread never
+      // Preload open drafts so a draft reply inside a sent thread never
       // becomes an Engaged Today touch, even when labels look wrong.
       const openDraftIds = new Set<string>();
       try {
@@ -409,7 +410,7 @@ export async function syncOutreachFromGmail(opts?: {
       }
 
       const sent = await searchGmailThreadPages({
-        query: `in:sent ${GMAIL_EXCLUDE_DRAFTS_QUERY} after:${afterDate}`,
+        query: `${GMAIL_SENT_MAIL_QUERY} after:${afterDate}`,
         pageSize: 100,
         maxPages: GMAIL_SENT_SEARCH_PAGES,
         accessToken: token,

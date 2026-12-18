@@ -15,6 +15,7 @@ import {
 } from "@/lib/integrations/gmail";
 import {
   GMAIL_EXCLUDE_DRAFTS_QUERY,
+  GMAIL_SENT_MAIL_QUERY,
   shouldCountGmailMessageForTouch,
 } from "@/lib/integrations/gmail-labels";
 import { gmailThreadUrl } from "@/lib/integrations/gmail-links";
@@ -822,7 +823,7 @@ export async function syncSentToday(): Promise<SyncSentTodayResult> {
         console.error("[communications] draft list failed", err);
       }
       const sent = await searchGmailThreads({
-        query: `in:sent ${GMAIL_EXCLUDE_DRAFTS_QUERY} after:${todayEpoch}`,
+        query: `${GMAIL_SENT_MAIL_QUERY} after:${todayEpoch}`,
         pageSize: 50,
         accessToken: token,
       });
