@@ -27,4 +27,11 @@ describe("touchCapsuleLabel", () => {
     assert.equal(touchCapsuleLabel("2026-12-14", "2026-12-15"), "Yesterday");
     assert.equal(touchCapsuleLabel("2026-12-13", "2026-12-15"), null);
   });
+
+  it("still labels a touch when the stored value includes a time", () => {
+    const wednesday = "2026-12-16";
+    assert.equal(touchCapsuleLabel("2026-12-16T00:00:00", wednesday), "Today");
+    assert.equal(touchCapsuleLabel("2026-12-15T23:10:00.000Z", wednesday), "Yesterday");
+    assert.equal(touchCapsuleLabel("2026-12-14T12:00:00Z", wednesday), "This Week");
+  });
 });
