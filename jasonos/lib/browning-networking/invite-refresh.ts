@@ -73,12 +73,17 @@ export async function refreshInviteSlotsForRow(
 
   const storedStillOpen =
     storedInvite.length > 0 && storedInvite.every((slot) => slotStillOpen(slot.start, now));
-  const storedMatchesRead =
+  const storedHonorsWindow =
     storedStillOpen &&
-    Boolean(String(row.reply_read ?? "").trim()) &&
     (!heuristic.notBeforeYmd ||
       storedInvite.every((slot) => etYmd(slot.start) >= heuristic.notBeforeYmd!));
-  if (storedMatchesRead) return false;
+  const alreadyRead = Boolean(String(row.reply_read ?? "").trim());
+  const heuristicPinned = Boolean(
+    heuristic.pickedOfferedSlot || heuristic.notBeforeYmd || heuristic.availabilityNote
+  );
+  if (storedHonorsWindow && alreadyRead) return false;
+  if (storedHonorsWindow && !opts.useAi) return false;
+  if (storedHonorsWindow && opts.useAi && heuristicPinned) return false;
 
   const read = opts.useAi
     ? await refineReplySchedule({ reply, now, heuristic })
@@ -92,7 +97,10 @@ export async function refreshInviteSlotsForRow(
     read,
   });
   const nextSlots = futureSlots(proposed.slots, now);
-  const nextRead = proposed.read.summary;
+  const nextRead =
+    opts.useAi || heuristicPinned || proposed.read.pickedOfferedSlot
+      ? proposed.read.summary
+      : ((row.reply_read as string | null) ?? null);
   if (
     sameSlots(storedInvite, nextSlots) &&
     String(row.reply_read ?? "") === nextRead
