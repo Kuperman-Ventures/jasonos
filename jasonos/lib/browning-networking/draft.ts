@@ -112,6 +112,32 @@ Tracy at Browning suggested we connect. Open to a short call in the next few wee
 Jason`;
 }
 
+/** Reply after they wrote back without taking one of the first times. */
+export function reofferDraft(input: {
+  name: string | null;
+  slots: HandoffSlot[];
+  replyRead?: string | null;
+}): string {
+  const who = firstName(input.name);
+  const hello = who === "there" ? "Hello," : `${who},`;
+  const lines = [...input.slots]
+    .sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
+    .map((slot) => formatSlotLabel(slot.start));
+  const times = lines.length ? lines.join("\n") : "(add times on the calendar)";
+  const lead = /new year/i.test(input.replyRead ?? "")
+    ? "Happy to talk in the new year. Some options from my side would be:"
+    : "Some options from my side would be:";
+  return `${hello}
+
+${lead}
+
+${times}
+
+Let me know if any of those work, or if another window is better.
+
+Jason`;
+}
+
 export function followUpDraft(name: string | null): string {
   const who = firstName(name);
   const hello = who === "there" ? "Following up." : `Following up, ${who}.`;
