@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { recordUserAction } from "@/lib/actions/action-log";
 import { etYmd } from "@/lib/dates";
 import { loadBusy } from "@/lib/browning-networking/data";
-import { canEditOfferedTimes } from "@/lib/browning-networking/lanes";
+import { canEditOfferedTimes, canReofferTimes } from "@/lib/browning-networking/lanes";
 import { connectMeetingTitle } from "@/lib/browning-networking/draft";
 import { composeThankYouDraft } from "@/lib/browning-networking/thank-you-compose";
 import { searchGranolaForContact } from "@/lib/integrations/granola";
@@ -95,24 +95,28 @@ export async function saveHandoffSlots(
   const sb = createServiceRoleClient();
   const { data: existing, error: existingError } = await sb
     .from("browning_handoffs")
-    .select("status, call_starts_at, source_kind")
+    .select("status, call_starts_at, source_kind, reply_excerpt, chosen_slot_start")
     .eq("id", handoffId)
     .maybeSingle();
   if (existingError || !existing) {
     return { ok: false, error: existingError?.message || "Handoff not found." };
   }
-  if (
-    !canEditOfferedTimes({
-      status: existing.status as HandoffStatus,
-      callStartsAt: (existing.call_starts_at as string | null) ?? null,
-      sourceKind: (existing.source_kind as string | null) ?? "intro",
-    })
-  ) {
+  const laneRow = {
+    status: existing.status as HandoffStatus,
+    callStartsAt: (existing.call_starts_at as string | null) ?? null,
+    sourceKind: (existing.source_kind as string | null) ?? "intro",
+    replyExcerpt: (existing.reply_excerpt as string | null) ?? null,
+    chosenSlotStart: (existing.chosen_slot_start as string | null) ?? null,
+  };
+  if (!canEditOfferedTimes(laneRow) && !canReofferTimes(laneRow)) {
     return { ok: false, error: "This meeting is already set." };
   }
   const { error } = await sb
     .from("browning_handoffs")
-    .update({ slots: cleaned.slots })
+    .update({
+      slots: cleaned.slots,
+      ...(canReofferTimes(laneRow) ? { invite_slots: cleaned.slots } : {}),
+    })
     .eq("id", handoffId);
   if (error) return { ok: false, error: error.message };
   const holdWarning = await syncHolds(sb, handoffId);

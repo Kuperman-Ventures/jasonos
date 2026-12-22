@@ -48,3 +48,24 @@ export function canEditOfferedTimes(row: {
   const lane = handoffLane(row);
   return lane === "reply" || lane === "outreach";
 }
+
+/**
+ * They wrote back without taking one of the offered times.
+ * Restart the three-time offer instead of sending a Meet invite.
+ */
+export function canReofferTimes(row: {
+  status: HandoffStatus;
+  callStartsAt: string | null;
+  callEndsAt?: string | null;
+  sourceKind?: string | null;
+  replyExcerpt?: string | null;
+  chosenSlotStart?: string | null;
+  now?: Date;
+}): boolean {
+  if (handoffLane(row, row.now) !== "waiting") return false;
+  if (!row.replyExcerpt?.trim()) return false;
+  const chosen = row.chosenSlotStart ? Date.parse(row.chosenSlotStart) : NaN;
+  const now = (row.now ?? new Date()).getTime();
+  if (Number.isFinite(chosen) && chosen > now - 5 * 60_000) return false;
+  return true;
+}

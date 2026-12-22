@@ -17,6 +17,7 @@ import {
   packetEmailDraft,
   packetEmailSubject,
   packetLinkedInDraft,
+  reofferDraft,
   replyComposeUrl,
   replySubject,
   schedulingDraft,
@@ -24,9 +25,13 @@ import {
 import { displayHandoffName } from "@/lib/browning-networking/dedupe";
 import { busyForHandoff } from "@/lib/browning-networking/holds";
 import { emailFollowUpStatusLabel } from "@/lib/browning-networking/email-followup";
-import { handoffLane, isFollowUp, type HandoffLane } from "@/lib/browning-networking/lanes";
+import { canReofferTimes, handoffLane, isFollowUp, type HandoffLane } from "@/lib/browning-networking/lanes";
 import { addCalendarDays } from "@/lib/browning-networking/slots";
-import { inviteSlotsForHandoff, slotStillOpen } from "@/lib/browning-networking/reply-schedule";
+import {
+  inviteSlotsForHandoff,
+  readReplySchedule,
+  slotStillOpen,
+} from "@/lib/browning-networking/reply-schedule";
 import { TRACY_EMAIL } from "@/lib/browning-networking/types";
 import { CADENCE_LABELS, type CadenceInterval } from "@/lib/outreach/types";
 import {
@@ -231,10 +236,26 @@ export function BrowningNetworkingClient({
           </>
         )}
       </aside>
-      {selected && selected.replyExcerpt && selectedLane === "waiting" ? (
+      {selected &&
+      selectedLane === "waiting" &&
+      selected.replyExcerpt &&
+      selected.chosenSlotStart &&
+      slotStillOpen(selected.chosenSlotStart) ? (
         <InvitePanel
           key={selected.id}
           handoff={selected}
+          onCleared={() => {
+            setSelectedId("");
+            router.refresh();
+          }}
+        />
+      ) : selected && selectedLane === "waiting" && canReofferTimes(selected) ? (
+        <ReofferPanel
+          key={selected.id}
+          handoff={selected}
+          handoffs={handoffs}
+          busy={page.busy}
+          eligibleYmd={page.eligibleYmd}
           onCleared={() => {
             setSelectedId("");
             router.refresh();
@@ -1038,6 +1059,184 @@ function HandoffLaneLabel({ row, lane }: { row: HandoffRecord; lane?: HandoffLan
   );
 }
 
+function ReofferPanel({
+  handoff,
+  handoffs,
+  busy,
+  eligibleYmd,
+  onCleared,
+}: {
+  handoff: HandoffRecord;
+  handoffs: HandoffRecord[];
+  busy: BrowningNetworkingPage["busy"];
+  eligibleYmd: string;
+  onCleared: () => void;
+}) {
+  const invite = inviteSlotsForHandoff({
+    reply: handoff.replyExcerpt,
+    offeredSlots: handoff.slots,
+    inviteSlots: handoff.inviteSlots,
+    chosenSlotStart: handoff.chosenSlotStart,
+  });
+  const read = invite.read ?? (handoff.replyExcerpt
+    ? readReplySchedule({
+        reply: handoff.replyExcerpt,
+        offeredSlots: handoff.slots,
+        chosenSlotStart: handoff.chosenSlotStart,
+      })
+    : null);
+  const offerEligibleYmd =
+    read?.notBeforeYmd && read.notBeforeYmd > eligibleYmd ? read.notBeforeYmd : eligibleYmd;
+  const [slots, setSlots] = useState<HandoffSlot[]>(
+    invite.slots.length ? invite.slots : handoff.inviteSlots
+  );
+  const shownBusy = useMemo(
+    () => busyForHandoff(busy, handoffs, handoff.id),
+    [busy, handoffs, handoff.id]
+  );
+  const firstSlotYmd = [...slots].map((slot) => etYmd(slot.start)).sort()[0];
+  const [weekMonday, setWeekMonday] = useState(mondayOf(firstSlotYmd || offerEligibleYmd));
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const draft = useMemo(
+    () =>
+      reofferDraft({
+        name: handoff.contactName,
+        slots,
+        replyRead: handoff.replyRead || read?.summary,
+      }),
+    [handoff.contactName, handoff.replyRead, read?.summary, slots]
+  );
+
+  function persist(next: HandoffSlot[]) {
+    setSlots(next);
+    start(async () => {
+      const result = await saveHandoffSlots(handoff.id, next);
+      if (!result.ok) toast.error(result.error);
+      else if (result.holdWarning) toast(result.holdWarning);
+    });
+  }
+
+  return (
+    <div className="space-y-4">
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold">{handoff.contactName || "This contact"}</h2>
+          <p className="text-xs text-muted-foreground">
+            They wrote back without taking one of the times. Pick three new times and send a reply.
+          </p>
+        </div>
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={pending}
+          onClick={() =>
+            start(async () => {
+              const result = await dismissHandoff(handoff.id);
+              if (!result.ok) toast.error(result.error);
+              else {
+                onCleared();
+                toast("Cleared. Check will not add them again from that email.");
+              }
+            })
+          }
+        >
+          Clear
+        </Button>
+      </header>
+      {handoff.replyExcerpt ? (
+        <section className="space-y-1">
+          <h3 className="text-sm font-semibold">What they wrote</h3>
+          <p className="whitespace-pre-wrap rounded-md border bg-muted/40 p-3 text-sm">{handoff.replyExcerpt}</p>
+          {handoff.replyRead || read?.summary ? (
+            <p className="text-xs text-muted-foreground">{handoff.replyRead || read?.summary}</p>
+          ) : null}
+        </section>
+      ) : null}
+      <section className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold">New times you can offer</h3>
+            <p className="text-xs text-muted-foreground">
+              Amber blocks are the times in this reply. Gray is already on your calendar. Nothing before {offerEligibleYmd}. Click an open spot to add a time. Drag a time to move it. The X removes it.
+            </p>
+          </div>
+          <div className="flex items-center gap-1">
+            <Button size="icon" variant="ghost" aria-label="Previous week" onClick={() => setWeekMonday(addCalendarDays(weekMonday, -7))}>
+              <ChevronLeft className="h-4 w-4" />
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setWeekMonday(mondayOf(offerEligibleYmd))}>
+              First open week
+            </Button>
+            <Button size="icon" variant="ghost" aria-label="Next week" onClick={() => setWeekMonday(addCalendarDays(weekMonday, 7))}>
+              <ChevronRight className="h-4 w-4" />
+            </Button>
+          </div>
+        </div>
+        <SlotCalendar
+          key={slots.map((slot) => `${slot.id}:${slot.start}`).join("|")}
+          slots={slots}
+          busy={shownBusy}
+          eligibleYmd={offerEligibleYmd}
+          weekMonday={weekMonday}
+          onChange={persist}
+          onBlocked={(message) => toast(message)}
+        />
+      </section>
+      <section className="space-y-2">
+        <h3 className="text-sm font-semibold">Reply with the new times</h3>
+        <pre className="whitespace-pre-wrap rounded-md border bg-muted/40 p-3 text-sm">{draft}</pre>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            size="sm"
+            disabled={pending || slots.length === 0 || !handoff.contactEmail}
+            onClick={() =>
+              start(async () => {
+                const result = await openHandoffReply(handoff.id, slots);
+                if (!result.ok) {
+                  toast.error(result.error);
+                  return;
+                }
+                window.location.href = result.url;
+                toast.success("Opening Mail… finish the send there. Tracy is on Bcc.");
+                router.refresh();
+              })
+            }
+          >
+            Open reply in Apple Mail
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => {
+              const url = handoff.contactEmail
+                ? replyComposeUrl({
+                    to: handoff.contactEmail,
+                    bcc: TRACY_EMAIL,
+                    subject: replySubject(handoff.lastOutreachSubject || handoff.subject),
+                    body: draft,
+                  })
+                : "";
+              void navigator.clipboard.writeText(draft);
+              if (url) {
+                window.location.href = url;
+                toast.success("Reply copied. Opening Mail… Tracy is on Bcc.");
+                return;
+              }
+              toast.success("Reply copied.");
+            }}
+          >
+            Copy reply
+          </Button>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          This starts the date offer over. A Meet invite comes after they pick one of these times.
+        </p>
+      </section>
+    </div>
+  );
+}
+
 function InvitePanel({
   handoff,
   onCleared,
@@ -1047,30 +1246,18 @@ function InvitePanel({
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
-  const invite = inviteSlotsForHandoff({
-    reply: handoff.replyExcerpt,
-    offeredSlots: handoff.slots,
-    inviteSlots: handoff.inviteSlots,
-    chosenSlotStart: handoff.chosenSlotStart,
-  });
-  const offered = invite.slots;
-  const chosenStillOpen = Boolean(
-    handoff.chosenSlotStart && slotStillOpen(handoff.chosenSlotStart)
-  );
+  const offered = [...handoff.slots]
+    .filter((slot) => slotStillOpen(slot.start))
+    .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
   const preset =
     offered.find(
       (slot) =>
-        chosenStillOpen &&
-        handoff.chosenSlotStart &&
-        Date.parse(slot.start) === Date.parse(handoff.chosenSlotStart)
+        handoff.chosenSlotStart && Date.parse(slot.start) === Date.parse(handoff.chosenSlotStart)
     )?.start ??
     offered[0]?.start ??
     "";
   const [startIso, setStartIso] = useState(preset ?? "");
   const picked = offered.find((slot) => slot.start === startIso) ?? null;
-  const usingFreshTimes =
-    offered.length > 0 &&
-    offered.every((slot) => !handoff.slots.some((original) => original.start === slot.start));
 
   return (
     <div className="space-y-4">
@@ -1103,20 +1290,13 @@ function InvitePanel({
         <section className="space-y-1">
           <h3 className="text-sm font-semibold">What they wrote</h3>
           <p className="whitespace-pre-wrap rounded-md border bg-muted/40 p-3 text-sm">{handoff.replyExcerpt}</p>
-          {handoff.replyRead || invite.read?.summary ? (
-            <p className="text-xs text-muted-foreground">{handoff.replyRead || invite.read?.summary}</p>
+          {handoff.replyRead ? (
+            <p className="text-xs text-muted-foreground">{handoff.replyRead}</p>
           ) : null}
         </section>
       ) : null}
       <section className="space-y-2">
-        <h3 className="text-sm font-semibold">
-          {usingFreshTimes ? "New times for the invite" : "Time for the invite"}
-        </h3>
-        {usingFreshTimes ? (
-          <p className="text-xs text-muted-foreground">
-            The original dates are gone or no longer match what they asked for. These are new times from the calendar.
-          </p>
-        ) : null}
+        <h3 className="text-sm font-semibold">Time for the invite</h3>
         <div className="flex flex-col gap-1">
           {offered.length ? offered.map((slot) => (
             <label key={slot.id} className="flex items-center gap-2 text-sm">
@@ -1160,7 +1340,7 @@ function statusLabel(row: HandoffRecord, lane: HandoffLane = handoffLane(row)): 
   if (row.chosenSlotStart && slotStillOpen(row.chosenSlotStart) && lane === "waiting") {
     return `Picked ${formatSlotLabel(row.chosenSlotStart)}`;
   }
-  if (row.replyExcerpt && lane === "waiting") return "Replied — pick the time";
+  if (row.replyExcerpt && lane === "waiting") return "Replied — offer new times";
   if (row.status === "follow_up" && lane !== "scheduled" && lane !== "held") return "Follow up";
   if (row.status === "thank_you_ready") return "Thank-you draft ready";
   if (row.status === "brief_ready" && lane === "scheduled") return "Brief ready";
