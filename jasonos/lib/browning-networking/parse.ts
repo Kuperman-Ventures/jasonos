@@ -151,6 +151,15 @@ export function parseAvailabilityWindow(
   if (/after\s*5(?!\d)|after\s*5\s*p\.?m|after\s*17/.test(text)) {
     earliest = 17 * 60;
     latest = 18 * 60 + 30;
+  } else if (/\b(6|7|8|9|10|11)\s*(?:p\.?m\.?)?\s*or later\b|\bafter\s*(6|7|8|9|10|11)\s*(?:p\.?m\.?)?\b/.test(text)) {
+    const hour = Number(
+      text.match(/\b(6|7|8|9|10|11)\s*(?:p\.?m\.?)?\s*or later\b/)?.[1] ??
+        text.match(/\bafter\s*(6|7|8|9|10|11)\s*(?:p\.?m\.?)?\b/)?.[1]
+    );
+    if (hour >= 1 && hour <= 11) {
+      earliest = (hour + 12) * 60;
+      latest = Math.min(20 * 60, earliest + 90);
+    }
   } else if (/after\s*(\d{1,2})/.test(text)) {
     const hour = Number(text.match(/after\s*(\d{1,2})/)?.[1]);
     if (hour >= 1 && hour <= 11) {
@@ -160,6 +169,9 @@ export function parseAvailabilityWindow(
       earliest = hour * 60;
       latest = Math.min(20 * 60, earliest + 2 * 60);
     }
+  } else if (/evening|after work|after hours/.test(text)) {
+    earliest = 18 * 60;
+    latest = 20 * 60;
   } else if (/morning/.test(text)) {
     earliest = 9 * 60;
     latest = 11 * 60 + 30;
