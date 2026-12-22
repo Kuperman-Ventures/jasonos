@@ -35,6 +35,11 @@ export function isWeekday(ymd: string): boolean {
   return day !== 0 && day !== 6;
 }
 
+/** Skip Christmas and New Year's Day so a late-December reply does not offer a closed day. */
+export function isHoliday(ymd: string): boolean {
+  return ymd.endsWith("-12-25") || ymd.endsWith("-01-01");
+}
+
 /** First calendar day a call may start. `days` business days after `ymd`. */
 export function addBusinessDays(ymd: string, days: number): string {
   let left = days;
@@ -88,6 +93,7 @@ export function proposeSlots(input: {
   while (days.length < LOOKAHEAD_BUSINESS_DAYS) {
     if (
       isWeekday(cursor) &&
+      !isHoliday(cursor) &&
       (!window.weekdays || window.weekdays.includes(weekdayIndex(cursor)))
     ) {
       days.push(cursor);

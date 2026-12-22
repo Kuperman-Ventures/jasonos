@@ -10,7 +10,7 @@ import {
   slotStillOpen,
 } from "./reply-schedule";
 import { refineReplySchedule } from "./reply-schedule-ai";
-import { addCalendarDays, lastEligibleYmd } from "./slots";
+import { addCalendarDays, isHoliday, lastEligibleYmd } from "./slots";
 import type { HandoffSlot } from "./types";
 
 type Sb = ReturnType<typeof createServiceRoleClient>;
@@ -72,7 +72,10 @@ export async function refreshInviteSlotsForRow(
   });
 
   const storedStillOpen =
-    storedInvite.length > 0 && storedInvite.every((slot) => slotStillOpen(slot.start, now));
+    storedInvite.length > 0 &&
+    storedInvite.every(
+      (slot) => slotStillOpen(slot.start, now) && !isHoliday(etYmd(slot.start))
+    );
   const storedHonorsWindow =
     storedStillOpen &&
     (!heuristic.notBeforeYmd ||
