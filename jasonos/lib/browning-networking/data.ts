@@ -91,6 +91,8 @@ function mapRow(
     lastOutreachSentAt: (row.last_outreach_sent_at as string | null) ?? null,
     replyExcerpt: (row.reply_excerpt as string | null) ?? null,
     chosenSlotStart: (row.chosen_slot_start as string | null) ?? null,
+    inviteSlots: asSlots(row.invite_slots),
+    replyRead: (row.reply_read as string | null) ?? null,
     sourceKind: row.source_kind === "packet" ? "packet" : "intro",
     status: (row.status as HandoffStatus) ?? "times_ready",
     emailFollowUp,
@@ -114,6 +116,12 @@ export async function getBrowningNetworkingPage(): Promise<BrowningNetworkingPag
   }
 
   const sb = createServiceRoleClient();
+  try {
+    const { refreshWaitingInviteSlots } = await import("./invite-refresh");
+    await refreshWaitingInviteSlots(sb, { useAi: false });
+  } catch (err) {
+    console.error("[browning-networking] invite refresh", err);
+  }
   const [{ data, error }, followupsResult] = await Promise.all([
     sb
       .from("browning_handoffs")

@@ -73,6 +73,7 @@ import { isAlreadyTracked, FOLLOW_UP_LOOKBACK_DAYS, shouldQueueFollowUp } from "
 import { canEditOfferedTimes } from "./lanes";
 import { meetingBrief } from "./meeting-brief";
 import { matchOfferedSlot, replyWords } from "./chosen-time";
+import { refreshWaitingInviteSlots } from "./invite-refresh";
 import { sentReplyPatch } from "./sent-reply";
 import { extractDocxText, extractPdfText } from "@/lib/resume-customizer/extract";
 import { HANDOFF_OPENING, TRACY_EMAIL, type HandoffSlot, type HandoffStatus, type ParsedHandoff } from "./types";
@@ -163,6 +164,11 @@ export async function runBrowningNetworking(): Promise<BrowningRunResult> {
     await linkBrowningReferrals(sb);
     result.sentReplies = await detectSentReplies(sb);
     await detectChosenTimes(sb);
+    try {
+      await refreshWaitingInviteSlots(sb, { useAi: true });
+    } catch (err) {
+      console.error("[browning-networking] invite refresh", err);
+    }
     try {
       const holds = await syncOpenHandoffHolds(sb, 30);
       if (!holds.ok) console.error("[browning-networking] tentative holds", holds.error);
@@ -1383,7 +1389,7 @@ async function detectSentReplies(sb: Sb): Promise<number> {
 async function detectChosenTimes(sb: Sb): Promise<void> {
   const { data, error } = await sb
     .from("browning_handoffs")
-    .select("id, contact_email, received_at, slots, status, call_starts_at")
+    .select("id, contact_email, received_at, slots, status, call_starts_at, reply_excerpt")
     .is("call_starts_at", null)
     .in("status", ["times_ready", "draft_ready", "acted_on", "follow_up"])
     .limit(12);
@@ -1396,12 +1402,16 @@ async function detectChosenTimes(sb: Sb): Promise<void> {
     const reply = await latestReplyFrom(email, since);
     if (!reply) continue;
     const words = replyWords(reply.body);
-    const chosen = matchOfferedSlot(slots, reply.body);
+    const openSlots = slots.filter((slot) => Date.parse(slot.start) > Date.now() - 5 * 60_000);
+    const chosen = matchOfferedSlot(openSlots, reply.body);
+    const excerpt = words.slice(0, 500) || null;
+    const excerptChanged = excerpt !== ((row.reply_excerpt as string | null) ?? null);
     await sb
       .from("browning_handoffs")
       .update({
-        reply_excerpt: words.slice(0, 500) || null,
+        reply_excerpt: excerpt,
         chosen_slot_start: chosen?.start ?? null,
+        ...(excerptChanged ? { invite_slots: null, reply_read: null } : {}),
       })
       .eq("id", row.id as string);
   }

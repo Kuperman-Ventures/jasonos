@@ -37,6 +37,18 @@ describe("slot proposal", () => {
     }
   });
 
+  it("does not offer a day before notBeforeYmd", () => {
+    const slots = proposeSlots({
+      now: MONDAY,
+      busy: [],
+      notBeforeYmd: "2026-10-06",
+    });
+    assert.equal(slots.length, 3);
+    for (const slot of slots) {
+      assert.ok(etYmd(slot.start) >= "2026-10-06");
+    }
+  });
+
   it("keeps after-5pm availability in the evening", () => {
     const slots = proposeSlots({
       now: MONDAY,

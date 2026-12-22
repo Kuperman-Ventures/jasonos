@@ -26,6 +26,7 @@ import { busyForHandoff } from "@/lib/browning-networking/holds";
 import { emailFollowUpStatusLabel } from "@/lib/browning-networking/email-followup";
 import { handoffLane, isFollowUp, type HandoffLane } from "@/lib/browning-networking/lanes";
 import { addCalendarDays } from "@/lib/browning-networking/slots";
+import { inviteSlotsForHandoff, slotStillOpen } from "@/lib/browning-networking/reply-schedule";
 import { TRACY_EMAIL } from "@/lib/browning-networking/types";
 import { CADENCE_LABELS, type CadenceInterval } from "@/lib/outreach/types";
 import {
@@ -1046,16 +1047,30 @@ function InvitePanel({
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
-  const offered = [...handoff.slots].sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+  const invite = inviteSlotsForHandoff({
+    reply: handoff.replyExcerpt,
+    offeredSlots: handoff.slots,
+    inviteSlots: handoff.inviteSlots,
+    chosenSlotStart: handoff.chosenSlotStart,
+  });
+  const offered = invite.slots;
+  const chosenStillOpen = Boolean(
+    handoff.chosenSlotStart && slotStillOpen(handoff.chosenSlotStart)
+  );
   const preset =
     offered.find(
       (slot) =>
-        handoff.chosenSlotStart && Date.parse(slot.start) === Date.parse(handoff.chosenSlotStart)
+        chosenStillOpen &&
+        handoff.chosenSlotStart &&
+        Date.parse(slot.start) === Date.parse(handoff.chosenSlotStart)
     )?.start ??
     offered[0]?.start ??
     "";
   const [startIso, setStartIso] = useState(preset ?? "");
   const picked = offered.find((slot) => slot.start === startIso) ?? null;
+  const usingFreshTimes =
+    offered.length > 0 &&
+    offered.every((slot) => !handoff.slots.some((original) => original.start === slot.start));
 
   return (
     <div className="space-y-4">
@@ -1088,12 +1103,22 @@ function InvitePanel({
         <section className="space-y-1">
           <h3 className="text-sm font-semibold">What they wrote</h3>
           <p className="whitespace-pre-wrap rounded-md border bg-muted/40 p-3 text-sm">{handoff.replyExcerpt}</p>
+          {handoff.replyRead || invite.read?.summary ? (
+            <p className="text-xs text-muted-foreground">{handoff.replyRead || invite.read?.summary}</p>
+          ) : null}
         </section>
       ) : null}
       <section className="space-y-2">
-        <h3 className="text-sm font-semibold">Time for the invite</h3>
+        <h3 className="text-sm font-semibold">
+          {usingFreshTimes ? "New times for the invite" : "Time for the invite"}
+        </h3>
+        {usingFreshTimes ? (
+          <p className="text-xs text-muted-foreground">
+            The original dates are gone or no longer match what they asked for. These are new times from the calendar.
+          </p>
+        ) : null}
         <div className="flex flex-col gap-1">
-          {offered.map((slot) => (
+          {offered.length ? offered.map((slot) => (
             <label key={slot.id} className="flex items-center gap-2 text-sm">
               <input
                 type="radio"
@@ -1103,7 +1128,9 @@ function InvitePanel({
               />
               {formatSlotLabel(slot.start)}
             </label>
-          ))}
+          )) : (
+            <p className="text-sm text-muted-foreground">No open times to offer yet. Check the calendar and try again.</p>
+          )}
         </div>
         <Button
           disabled={pending || !picked || !handoff.contactEmail}
@@ -1130,7 +1157,9 @@ function InvitePanel({
 }
 
 function statusLabel(row: HandoffRecord, lane: HandoffLane = handoffLane(row)): string {
-  if (row.chosenSlotStart && lane === "waiting") return `Picked ${formatSlotLabel(row.chosenSlotStart)}`;
+  if (row.chosenSlotStart && slotStillOpen(row.chosenSlotStart) && lane === "waiting") {
+    return `Picked ${formatSlotLabel(row.chosenSlotStart)}`;
+  }
   if (row.replyExcerpt && lane === "waiting") return "Replied — pick the time";
   if (row.status === "follow_up" && lane !== "scheduled" && lane !== "held") return "Follow up";
   if (row.status === "thank_you_ready") return "Thank-you draft ready";

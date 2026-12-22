@@ -96,6 +96,8 @@ export type HandoffRecord = {
   lastOutreachSentAt: string | null;
   replyExcerpt: string | null;
   chosenSlotStart: string | null;
+  inviteSlots: HandoffSlot[];
+  replyRead: string | null;
   sourceKind: "intro" | "packet";
   status: HandoffStatus;
   /** Open Email Follow Up for this contact, when Sync has one. */
