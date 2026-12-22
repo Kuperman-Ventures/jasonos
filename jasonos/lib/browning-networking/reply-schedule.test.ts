@@ -110,6 +110,23 @@ describe("reply schedule", () => {
     );
   });
 
+  it("treats a named date in the reply as a pick even before chosen_slot_start is saved", () => {
+    const offered: HandoffSlot[] = [
+      { id: "jan7", start: "2027-01-07T15:00:00.000Z", end: "2027-01-07T15:30:00.000Z" },
+      { id: "jan11", start: "2027-01-11T20:00:00.000Z", end: "2027-01-11T20:30:00.000Z" },
+      { id: "jan13", start: "2027-01-13T16:00:00.000Z", end: "2027-01-13T16:30:00.000Z" },
+    ];
+    const reply =
+      "let's shoot for the time on the 7th! jb on dec 22, 2026, at 13:02, jason kuperman wrote: james, happy to talk in the new year.";
+    const read = readReplySchedule({ reply, now: NOW, offeredSlots: offered });
+    assert.equal(read.pickedOfferedSlot, true);
+    const proposed = proposeInviteSlots({ reply, now: NOW, offeredSlots: offered });
+    assert.deepEqual(
+      proposed.slots.map((slot) => slot.start),
+      offered.map((slot) => slot.start)
+    );
+  });
+
   it("keeps still-open original times when the reply does not change the window", () => {
     const proposed = proposeInviteSlots({
       reply: "Sounds good, happy to talk.",

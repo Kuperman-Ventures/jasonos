@@ -13,6 +13,8 @@ import {
 } from "./email-followup";
 import type { BusyBlock } from "./types";
 import { addCalendarDays, firstEligibleYmd, lastEligibleYmd, wallToUtc } from "./slots";
+import { matchOfferedSlot } from "./chosen-time";
+import { futureSlots, slotStillOpen } from "./reply-schedule";
 import type {
   BrowningNetworkingPage,
   HandoffBrief,
@@ -57,6 +59,14 @@ function asBrief(value: unknown): HandoffBrief | null {
   };
 }
 
+function chosenSlotFromRow(row: Record<string, unknown>): string | null {
+  const stored = (row.chosen_slot_start as string | null) ?? null;
+  if (stored && slotStillOpen(stored)) return stored;
+  const reply = String(row.reply_excerpt ?? "").trim();
+  if (!reply) return stored;
+  return matchOfferedSlot(futureSlots(asSlots(row.slots)), reply)?.start ?? stored;
+}
+
 function mapRow(
   row: Record<string, unknown>,
   emailFollowUp: HandoffRecord["emailFollowUp"] = null
@@ -90,7 +100,7 @@ function mapRow(
     lastOutreachSubject: (row.last_outreach_subject as string | null) ?? null,
     lastOutreachSentAt: (row.last_outreach_sent_at as string | null) ?? null,
     replyExcerpt: (row.reply_excerpt as string | null) ?? null,
-    chosenSlotStart: (row.chosen_slot_start as string | null) ?? null,
+    chosenSlotStart: chosenSlotFromRow(row),
     inviteSlots: asSlots(row.invite_slots),
     replyRead: (row.reply_read as string | null) ?? null,
     sourceKind: row.source_kind === "packet" ? "packet" : "intro",
@@ -117,7 +127,8 @@ export async function getBrowningNetworkingPage(): Promise<BrowningNetworkingPag
 
   const sb = createServiceRoleClient();
   try {
-    const { refreshWaitingInviteSlots } = await import("./invite-refresh");
+    const { persistChosenSlotsFromReplies, refreshWaitingInviteSlots } = await import("./invite-refresh");
+    await persistChosenSlotsFromReplies(sb);
     await refreshWaitingInviteSlots(sb, { useAi: false });
   } catch (err) {
     console.error("[browning-networking] invite refresh", err);

@@ -15,15 +15,23 @@ export function matchOfferedSlot(slots: HandoffSlot[], reply: string): HandoffSl
   const hits = ordered.filter((slot) => slotMentioned(slot, text, ordered));
   if (hits.length === 1) return hits[0];
   if (hits.length > 1) return null;
-  return ordinalSlot(text, ordered);
+  return dayOfMonthSlot(text, ordered) ?? ordinalSlot(text, ordered);
 }
 
 export function replyWords(body: string): string {
   const plain = body
     .replace(/\r/g, "")
     .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/gi, " ");
-  const cut = plain.split(/\n-{2,}\s*original message\s*-{2,}|\nOn .{0,120} wrote:|\nFrom:\s/i)[0] ?? plain;
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&quot;/gi, '"')
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&amp;/gi, "&");
+  const cut =
+    plain.split(
+      /\n-{2,}\s*original message\s*-{2,}|\nOn .{0,120} wrote:|\nFrom:\s|\bon\s+(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*,?\s+.{0,80}wrote:|\bon\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2}.{0,80}wrote:/i
+    )[0] ?? plain;
   return cut.replace(/\s+/g, " ").trim().toLowerCase();
 }
 
@@ -37,6 +45,15 @@ function slotMentioned(slot: HandoffSlot, text: string, all: HandoffSlot[]): boo
   if (day && !textHasTime(text) && sameDay === 1) return true;
   if (time && !textHasDay(text) && sameTime === 1) return true;
   return false;
+}
+
+function dayOfMonthSlot(text: string, ordered: HandoffSlot[]): HandoffSlot | null {
+  const match = text.match(/\b(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)\b/);
+  if (!match) return null;
+  const day = Number(match[1]);
+  if (day < 1 || day > 31) return null;
+  const hits = ordered.filter((slot) => parts(slot.start).day === day);
+  return hits.length === 1 ? hits[0]! : null;
 }
 
 function ordinalSlot(text: string, ordered: HandoffSlot[]): HandoffSlot | null {
@@ -77,6 +94,7 @@ function mentionsDay(text: string, when: ReturnType<typeof parts>): boolean {
   const day = `${when.day}(?:st|nd|rd|th)?`;
   if (new RegExp(`\\b${when.month}\\s+${day}\\b`).test(text)) return true;
   if (new RegExp(`\\b${when.monthShort}\\.?\\s+${day}\\b`).test(text)) return true;
+  if (new RegExp(`\\b(?:the\\s+)?${when.day}(?:st|nd|rd|th)\\b`).test(text)) return true;
   return false;
 }
 
@@ -95,7 +113,9 @@ function textHasTime(text: string): boolean {
 
 function textHasDay(text: string): boolean {
   return WEEKDAYS.some((day) => new RegExp(`\\b${day}\\b`).test(text))
-    || MONTHS.some((month) => new RegExp(`\\b${month}\\b`).test(text));
+    || MONTHS.some((month) => new RegExp(`\\b${month}\\b`).test(text))
+    || MONTHS.some((month) => new RegExp(`\\b${month.slice(0, 3)}\\b`).test(text))
+    || /\b(?:the\s+)?\d{1,2}(?:st|nd|rd|th)\b/.test(text);
 }
 
 function sameCalendarDay(a: string, b: string): boolean {
