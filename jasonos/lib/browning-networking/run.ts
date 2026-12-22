@@ -164,8 +164,16 @@ export async function runBrowningNetworking(): Promise<BrowningRunResult> {
     await collapseDuplicateHandoffs(sb);
     await linkBrowningReferrals(sb);
     result.sentReplies = await detectSentReplies(sb);
+    try {
+      const { persistChosenSlotsFromReplies } = await import("./invite-refresh");
+      await persistChosenSlotsFromReplies(sb);
+    } catch (err) {
+      console.error("[browning-networking] chosen slot persist", err);
+    }
     await detectChosenTimes(sb);
     try {
+      const { persistChosenSlotsFromReplies } = await import("./invite-refresh");
+      await persistChosenSlotsFromReplies(sb);
       await refreshWaitingInviteSlots(sb, { useAi: true });
     } catch (err) {
       console.error("[browning-networking] invite refresh", err);
@@ -1393,7 +1401,7 @@ async function detectChosenTimes(sb: Sb): Promise<void> {
     .select("id, contact_email, received_at, slots, status, call_starts_at, reply_excerpt")
     .is("call_starts_at", null)
     .in("status", ["times_ready", "draft_ready", "acted_on", "follow_up"])
-    .limit(12);
+    .limit(40);
   if (error || !data?.length) return;
   for (const row of data) {
     const email = (row.contact_email as string | null) ?? "";
@@ -1401,18 +1409,23 @@ async function detectChosenTimes(sb: Sb): Promise<void> {
     const slots = asStoredSlots(row.slots);
     if (!email || !since || !slots.length) continue;
     const reply = await latestReplyFrom(email, since);
-    if (!reply) continue;
-    const words = replyWords(reply.body);
+    const body = reply?.body || String(row.reply_excerpt ?? "");
+    if (!body) continue;
+    const words = replyWords(body);
     const openSlots = slots.filter((slot) => Date.parse(slot.start) > Date.now() - 5 * 60_000);
-    const chosen = matchOfferedSlot(openSlots, reply.body);
+    const stored = String(row.reply_excerpt ?? "");
+    const chosen =
+      matchOfferedSlot(openSlots, body) ??
+      (stored ? matchOfferedSlot(openSlots, stored) : null);
     const excerpt = words.slice(0, 500) || null;
-    const excerptChanged = excerpt !== ((row.reply_excerpt as string | null) ?? null);
+    const excerptChanged = excerpt !== (stored || null);
     await sb
       .from("browning_handoffs")
       .update({
         reply_excerpt: excerpt,
         chosen_slot_start: chosen?.start ?? null,
-        ...(excerptChanged ? { invite_slots: null, reply_read: null } : {}),
+        ...(excerptChanged && !chosen ? { invite_slots: null, reply_read: null } : {}),
+        ...(chosen ? { invite_slots: openSlots, reply_read: "They picked one of the times you offered." } : {}),
       })
       .eq("id", row.id as string);
   }

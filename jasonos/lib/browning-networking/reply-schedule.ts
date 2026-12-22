@@ -3,7 +3,7 @@
 // expired original offers should never depend on a model.
 
 import { etYmd } from "@/lib/dates";
-import { replyWords } from "./chosen-time";
+import { matchOfferedSlot, replyWords } from "./chosen-time";
 import { addCalendarDays, isWeekday, proposeSlots, type BusyInterval } from "./slots";
 import type { HandoffSlot } from "./types";
 
@@ -41,9 +41,10 @@ export function readReplySchedule(input: {
   const offered = input.offeredSlots ?? [];
   const stillOpen = futureSlots(offered, now);
   const originalsExpired = offered.length > 0 && stillOpen.length === 0;
+  const matched = matchOfferedSlot(stillOpen, input.reply);
   const chosen = input.chosenSlotStart
     ? offered.find((slot) => Date.parse(slot.start) === Date.parse(input.chosenSlotStart!))
-    : null;
+    : matched;
   const chosenStillOpen = Boolean(chosen && slotStillOpen(chosen.start, now));
   if (chosenStillOpen) {
     return {

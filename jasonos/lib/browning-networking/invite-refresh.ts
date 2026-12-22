@@ -11,9 +11,50 @@ import {
 } from "./reply-schedule";
 import { refineReplySchedule } from "./reply-schedule-ai";
 import { addCalendarDays, isHoliday, lastEligibleYmd } from "./slots";
+import { matchOfferedSlot } from "./chosen-time";
 import type { HandoffSlot } from "./types";
 
 type Sb = ReturnType<typeof createServiceRoleClient>;
+
+export async function persistChosenSlotsFromReplies(sb: Sb): Promise<number> {
+  const { data, error } = await sb
+    .from("browning_handoffs")
+    .select("id, reply_excerpt, slots, chosen_slot_start, reply_read, invite_slots, status, call_starts_at")
+    .is("call_starts_at", null)
+    .in("status", ["times_ready", "draft_ready", "acted_on", "follow_up"])
+    .not("reply_excerpt", "is", null)
+    .limit(40);
+  if (error) {
+    console.error("[browning-networking] chosen slot load", error);
+    return 0;
+  }
+
+  const now = new Date();
+  let changed = 0;
+  for (const row of data ?? []) {
+    const reply = String(row.reply_excerpt ?? "").trim();
+    if (!reply) continue;
+    const existing = (row.chosen_slot_start as string | null) ?? null;
+    if (existing && slotStillOpen(existing, now)) continue;
+    const offered = futureSlots(asSlots(row.slots), now);
+    const hit = matchOfferedSlot(offered, reply);
+    if (!hit) continue;
+    const { error: saveError } = await sb
+      .from("browning_handoffs")
+      .update({
+        chosen_slot_start: hit.start,
+        invite_slots: offered,
+        reply_read: "They picked one of the times you offered.",
+      })
+      .eq("id", String(row.id));
+    if (saveError) {
+      console.error("[browning-networking] chosen slot save", saveError);
+      continue;
+    }
+    changed += 1;
+  }
+  return changed;
+}
 
 export async function refreshWaitingInviteSlots(
   sb: Sb,

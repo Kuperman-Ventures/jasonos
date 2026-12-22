@@ -36,4 +36,17 @@ describe("chosen time", () => {
     assert.equal(matchOfferedSlot(slots, "The second one.")?.id, "fri");
     assert.equal(matchOfferedSlot(slots, "Let's do the last time.")?.id, "mon");
   });
+
+  it("picks the 7th when James names that date and the quoted offer lists every time", () => {
+    const january: HandoffSlot[] = [
+      { id: "jan7", start: "2027-01-07T15:00:00.000Z", end: "2027-01-07T15:30:00.000Z" },
+      { id: "jan11", start: "2027-01-11T20:00:00.000Z", end: "2027-01-11T20:30:00.000Z" },
+      { id: "jan13", start: "2027-01-13T16:00:00.000Z", end: "2027-01-13T16:30:00.000Z" },
+    ];
+    const hit = matchOfferedSlot(
+      january,
+      "let&#39;s shoot for the time on the 7th! jb on dec 22, 2026, at 13:02, jason kuperman &lt;jason@kupermanadvisors.com&gt; wrote: james, happy to talk in the new year. some options from my side would be: Thu. Jan 7 @ 10:00am ET Mon. Jan 11 @ 3:00pm ET Wed. Jan 13 @ 11:00am ET"
+    );
+    assert.equal(hit?.id, "jan7");
+  });
 });
