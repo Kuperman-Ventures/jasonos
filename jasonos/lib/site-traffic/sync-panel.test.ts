@@ -11,7 +11,7 @@ describe("traffic rows in the sync panel", () => {
     assert.equal(siteFaviconUrl("kupermanadvisors.com"), "/traffic-marks/ka.png");
   });
 
-  it("lists each site plus Lossless and Apollo", () => {
+  it("lists each site plus Lossless, Apollo, and smoke tests", () => {
     const labels = trafficPanelSteps().map((step) => step.label);
     assert.deepEqual(labels, [
       "Kuperman Advisors",
@@ -21,6 +21,7 @@ describe("traffic rows in the sync panel", () => {
       "College Dashboard",
       "Lossless",
       "Apollo",
+      "Smoke tests",
     ]);
   });
 

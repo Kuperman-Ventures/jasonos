@@ -24,7 +24,7 @@ import {
   watchAccountsDue,
 } from "@/lib/site-traffic/store";
 
-export type SourceName = "vercel" | "ga" | "beehiiv" | "apollo";
+export type SourceName = "vercel" | "ga" | "beehiiv" | "apollo" | "smoke";
 
 export type SourceSyncResult = {
   source: SourceName;
@@ -48,7 +48,8 @@ export async function syncSiteTraffic(today = etToday()): Promise<SiteTrafficSyn
   const vercel = await syncVercel(today);
   const beehiiv = await syncBeehiiv(today);
   const apollo = await syncApollo(today);
-  const sources = [ga, vercel, beehiiv, apollo];
+  const smoke = await syncSmoke(today);
+  const sources = [ga, vercel, beehiiv, apollo, smoke];
   return {
     ok: sources.every((source) => source.ok),
     upserted: sources.reduce((sum, source) => sum + source.upserted, 0),
@@ -266,6 +267,35 @@ async function syncApollo(today: string): Promise<SourceSyncResult> {
       upserted: 0,
       error: error instanceof Error ? error.message : String(error),
     });
+  }
+}
+
+async function syncSmoke(today: string): Promise<SourceSyncResult> {
+  try {
+    const { fetchSmokeRows } = await import("@/lib/site-traffic/smoke");
+    const fetched = await fetchSmokeRows(today);
+    if (fetched.error) {
+      return { source: "smoke", ok: false, upserted: 0, error: fetched.error };
+    }
+    const upserted = await upsertTrafficRows(fetched.rows);
+    try {
+      await markGrantInUse("gtmtools-smoke-tests", today);
+    } catch (error) {
+      console.error("[site-traffic] smoke grant", error instanceof Error ? error.message : String(error));
+    }
+    return {
+      source: "smoke",
+      ok: true,
+      upserted,
+      note: "Smoke-test runs are labeled on Agency ToolBox and are not added to the visitor count.",
+    };
+  } catch (error) {
+    return {
+      source: "smoke",
+      ok: false,
+      upserted: 0,
+      error: error instanceof Error ? error.message : String(error),
+    };
   }
 }
 

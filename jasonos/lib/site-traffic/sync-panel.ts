@@ -53,6 +53,12 @@ export function trafficPanelSteps(): Array<{ id: string; label: string; detail: 
       detail: "Website watch list",
       host: "apollo.io",
     },
+    {
+      id: "traffic:smoke",
+      label: "Smoke tests",
+      detail: "Agency ToolBox",
+      host: "agencytoolbox.ai",
+    },
   ];
 }
 
@@ -86,7 +92,12 @@ export function trafficSyncPatches(body: TrafficSyncBody | null, httpOk: boolean
     return { id: `traffic:${site.id}`, status: "done" as const, resultText: "Up to date" };
   });
 
-  return [...sitePatches, sourcePatch("traffic:beehiiv", sources.find((source) => source.source === "beehiiv"), httpOk, body?.error), sourcePatch("traffic:apollo", sources.find((source) => source.source === "apollo"), httpOk, body?.error)];
+  return [
+    ...sitePatches,
+    sourcePatch("traffic:beehiiv", sources.find((source) => source.source === "beehiiv"), httpOk, body?.error),
+    sourcePatch("traffic:apollo", sources.find((source) => source.source === "apollo"), httpOk, body?.error),
+    sourcePatch("traffic:smoke", sources.find((source) => source.source === "smoke"), httpOk, body?.error),
+  ];
 }
 
 function sourcePatch(
