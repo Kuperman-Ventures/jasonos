@@ -5,14 +5,14 @@
 // Replaces the legacy ReconnectClient body for /outreach/queue. The three
 // columns are pre-bucketed server-side (lib/outreach/queue-buckets.ts) so
 // this component is purely presentational + filtering: search-by-name/firm
-// across all three columns, and click-through into the existing
-// OutreachModal for any card.
+// across all three columns, click a band name to open that column's slice
+// as a focused list, and click-through into the existing OutreachModal.
 //
 // We deliberately do NOT implement drag-and-drop. Column transitions are
 // driven by data — logging a touch, advancing a sequence, or replying — and
 // flow through the existing modal + server actions.
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import {
   AlertCircle,
   Calendar,
@@ -28,6 +28,14 @@ import {
   Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { SearchInput } from "@/components/ui/search-input";
 import { cn } from "@/lib/utils";
 import { etToday } from "@/lib/dates";
@@ -160,6 +168,17 @@ const NEEDS_ATTENTION_BAND: BandDef = {
 
 type BandCells = Record<QueueUrgencyKey, Record<QueueColumnKey, QueueCard[]>>;
 
+type FocusedBand =
+  | { kind: "column"; band: QueueUrgencyKey; column: QueueColumnKey }
+  | { kind: "needs_attention" };
+
+interface FocusedBandView {
+  band: BandDef;
+  columnTitle: string | null;
+  cards: QueueCard[];
+  showRelationship: boolean;
+}
+
 function emptyBandCells(): BandCells {
   return {
     engaged_today: { network_growth: [], network_maintenance: [], browning_cold: [] },
@@ -214,6 +233,7 @@ export function ThreeColumnQueueClient({
   const [searchQuery, setSearchQuery] = useState("");
   const [openContext, setOpenContext] = useState<OpenContext | null>(null);
   const [addContactOpen, setAddContactOpen] = useState(false);
+  const [focusedBand, setFocusedBand] = useState<FocusedBand | null>(null);
   // Local-state mirrors so logging touches / advancing the sequence inside the
   // modal updates the cards optimistically without a full server round-trip.
   // The full re-fetch happens on router.refresh() inside the modal callbacks.
@@ -384,6 +404,27 @@ export function ThreeColumnQueueClient({
     );
   }, [bandCells, columns, buckets.outreachPeople, searchQuery, commByContactId]);
 
+  const focusedView = useMemo<FocusedBandView | null>(() => {
+    if (!focusedBand) return null;
+    if (focusedBand.kind === "needs_attention") {
+      return {
+        band: NEEDS_ATTENTION_BAND,
+        columnTitle: null,
+        cards: needsAttention,
+        showRelationship: true,
+      };
+    }
+    const band = BANDS.find((item) => item.key === focusedBand.band);
+    const column = COLUMNS.find((item) => item.key === focusedBand.column);
+    if (!band || !column) return null;
+    return {
+      band,
+      columnTitle: column.title,
+      cards: bandCells[focusedBand.band][focusedBand.column],
+      showRelationship: false,
+    };
+  }, [focusedBand, needsAttention, bandCells]);
+
   const onCardClick = (card: QueueCard) => {
     const reconnect = card.recruiterId
       ? reconnectByRecruiterId.get(card.recruiterId) ?? null
@@ -494,6 +535,31 @@ export function ThreeColumnQueueClient({
     );
   };
 
+  const contactModal = openContext ? (
+    <OutreachModal
+      open={Boolean(openContext)}
+      onOpenChange={(open) => {
+        if (!open) setOpenContext(null);
+      }}
+      contactId={openContext.card?.contactId ?? undefined}
+      recruiterId={openContext.card?.recruiterId ?? undefined}
+      initialDisplay={modalDisplay(openContext)}
+      recruiterPipeline={
+        openContext.reconnect
+          ? {
+              contact: openContext.reconnect,
+              contacts: reconnectContacts,
+              onLocalStatus: setRecruiterStatus,
+              onLocalNote: addLocalNote,
+              onLocalTriage: setLocalTriage,
+              onLocalReconnectCardSent: setLocalReconnectCardSent,
+              onLocalFirstContact: setLocalFirstContact,
+            }
+          : undefined
+      }
+    />
+  ) : null;
+
   return (
     <div className="mx-auto max-w-[1500px] space-y-4 px-4 py-6">
       <header className="flex flex-wrap items-start justify-between gap-3">
@@ -508,8 +574,10 @@ export function ThreeColumnQueueClient({
           <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
             Status bands (Engaged Today, Overdue, Due This Week, Scheduled)
             cut across the three intent columns: Warm maintenance, Specific
-            follow-ups, Cold outreach in flight. Cards move on data — log a
-            touch, advance a sequence, get a reply.
+            follow-ups, Cold outreach in flight. Click a band name to open
+            that slice as its own list. The arrow beside it still folds the
+            short list on the board. Cards move on data — log a touch,
+            advance a sequence, get a reply.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -553,6 +621,9 @@ export function ThreeColumnQueueClient({
             bandCells={bandCells}
             commByContactId={commByContactId}
             onCardClick={onCardClick}
+            onOpenBand={(band) =>
+              setFocusedBand({ kind: "column", band, column: col.key })
+            }
           />
         ))}
       </div>
@@ -564,35 +635,24 @@ export function ThreeColumnQueueClient({
           cards={needsAttention}
           commByContactId={commByContactId}
           onCardClick={onCardClick}
+          onOpenFocus={() => setFocusedBand({ kind: "needs_attention" })}
           showRelationship
           listMaxHeightClass="max-h-96"
         />
       </section>
 
-      {openContext ? (
-        <OutreachModal
-          open={Boolean(openContext)}
-          onOpenChange={(open) => {
-            if (!open) setOpenContext(null);
-          }}
-          contactId={openContext.card?.contactId ?? undefined}
-          recruiterId={openContext.card?.recruiterId ?? undefined}
-          initialDisplay={modalDisplay(openContext)}
-          recruiterPipeline={
-            openContext.reconnect
-              ? {
-                  contact: openContext.reconnect,
-                  contacts: reconnectContacts,
-                  onLocalStatus: setRecruiterStatus,
-                  onLocalNote: addLocalNote,
-                  onLocalTriage: setLocalTriage,
-                  onLocalReconnectCardSent: setLocalReconnectCardSent,
-                  onLocalFirstContact: setLocalFirstContact,
-                }
-              : undefined
-          }
-        />
-      ) : null}
+      {/* Contact card nests inside the focused list so closing the card
+          returns to that list. On the board itself it stands alone. */}
+      <SectionFocusDialog
+        view={focusedView}
+        searchQuery={searchQuery}
+        commByContactId={commByContactId}
+        onCardClick={onCardClick}
+        onClose={() => setFocusedBand(null)}
+      >
+        {focusedView ? contactModal : null}
+      </SectionFocusDialog>
+      {focusedView ? null : contactModal}
 
       <ContactCreateModal
         open={addContactOpen}
@@ -613,12 +673,14 @@ function QueueColumn({
   bandCells,
   commByContactId,
   onCardClick,
+  onOpenBand,
 }: {
   def: ColumnDef;
   count: number;
   bandCells: BandCells;
   commByContactId: Map<string, CommunicationsContact>;
   onCardClick: (card: QueueCard) => void;
+  onOpenBand: (band: QueueUrgencyKey) => void;
 }) {
   const Icon = def.icon;
   return (
@@ -635,9 +697,11 @@ function QueueColumn({
           <ColumnUrgencySection
             key={band.key}
             def={band}
+            columnTitle={def.title}
             cards={bandCells[band.key][def.key]}
             commByContactId={commByContactId}
             onCardClick={onCardClick}
+            onOpenFocus={() => onOpenBand(band.key)}
           />
         ))}
       </div>
@@ -655,6 +719,8 @@ function ColumnUrgencySection({
   cards,
   commByContactId,
   onCardClick,
+  onOpenFocus,
+  columnTitle,
   showColumn = false,
   showRelationship = false,
   listMaxHeightClass = "max-h-48",
@@ -663,6 +729,10 @@ function ColumnUrgencySection({
   cards: QueueCard[];
   commByContactId: Map<string, CommunicationsContact>;
   onCardClick: (card: QueueCard) => void;
+  /** Open this band as its own focused list. */
+  onOpenFocus: () => void;
+  /** Column name, when this band sits inside one intent column. */
+  columnTitle?: string;
   /** Show each row's Warm/Specific/Cold tag (used by the bottom bucket). */
   showColumn?: boolean;
   /** Show each row's relationship type (used by the unclassified inbox). */
@@ -671,41 +741,59 @@ function ColumnUrgencySection({
 }) {
   const [collapsed, setCollapsed] = useState(def.defaultCollapsed);
   const Icon = def.icon;
+  const focusAriaLabel = columnTitle
+    ? `Open ${def.label} in ${columnTitle} as a focused list`
+    : `Open ${def.label} as a focused list`;
 
   return (
     <div className="border-b last:border-b-0">
-      <button
-        type="button"
-        onClick={() => setCollapsed((v) => !v)}
+      <div
         className={cn(
-          "flex w-full items-center justify-between gap-3 px-3 py-2 text-left",
+          "flex w-full items-center justify-between gap-2 px-3 py-2 text-left",
           def.headerBg
         )}
       >
-        <div className="flex min-w-0 items-center gap-2">
+        <button
+          type="button"
+          onClick={onOpenFocus}
+          aria-haspopup="dialog"
+          aria-label={focusAriaLabel}
+          className="flex min-w-0 flex-1 items-center gap-2 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
           <Icon className={cn("h-3.5 w-3.5 shrink-0", def.textColor)} />
           <div className="min-w-0">
-            <div className={cn("text-xs font-semibold", def.textColor)}>
+            <div
+              className={cn(
+                "text-xs font-semibold underline-offset-2 hover:underline",
+                def.textColor
+              )}
+            >
               {def.label}
             </div>
-            <div className="truncate text-[12px] opacity-80">
-              {def.helper}
-            </div>
+            <div className="truncate text-[12px] opacity-80">{def.helper}</div>
           </div>
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
           {cards.length > 0 ? (
-            <span className="text-xs font-bold tabular-nums">
+            <span className="ml-auto shrink-0 text-xs font-bold tabular-nums">
               {cards.length}
             </span>
           ) : null}
+        </button>
+        <button
+          type="button"
+          onClick={() => setCollapsed((v) => !v)}
+          aria-expanded={!collapsed}
+          aria-label={
+            collapsed ? `Show ${def.label} on the queue` : `Hide ${def.label} on the queue`
+          }
+          className="shrink-0 rounded-sm p-1 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
           {collapsed ? (
             <ChevronDown className="h-4 w-4" />
           ) : (
             <ChevronUp className="h-4 w-4" />
           )}
-        </div>
-      </button>
+        </button>
+      </div>
 
       {!collapsed ? (
         cards.length === 0 ? (
@@ -736,6 +824,98 @@ function ColumnUrgencySection({
         )
       ) : null}
     </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Focused list — one colored band inside one column, opened from the band
+// name. The contact card is rendered as a child so it stacks on top and
+// closing it returns here.
+// ---------------------------------------------------------------------------
+
+function SectionFocusDialog({
+  view,
+  searchQuery,
+  commByContactId,
+  onCardClick,
+  onClose,
+  children,
+}: {
+  view: FocusedBandView | null;
+  searchQuery: string;
+  commByContactId: Map<string, CommunicationsContact>;
+  onCardClick: (card: QueueCard) => void;
+  onClose: () => void;
+  children?: ReactNode;
+}) {
+  const band = view?.band ?? null;
+  const count = view?.cards.length ?? 0;
+  const query = searchQuery.trim();
+  const title =
+    band == null
+      ? "Queue section"
+      : view?.columnTitle
+        ? `${band.label} · ${view.columnTitle}`
+        : band.label;
+
+  return (
+    <Dialog
+      open={Boolean(view && band)}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      {view && band ? (
+        <DialogContent className="flex max-h-[min(85vh,760px)] w-full max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
+          <DialogHeader
+            className={cn("shrink-0 gap-1 px-4 py-3 pr-12", band.headerBg)}
+          >
+            <DialogTitle className={cn("text-sm font-semibold", band.textColor)}>
+              {title}
+            </DialogTitle>
+            <DialogDescription className="text-inherit opacity-80">
+              {count} {count === 1 ? "person" : "people"}
+              {band.helper ? ` · ${band.helper}` : ""}
+            </DialogDescription>
+          </DialogHeader>
+          {query ? (
+            <p className="shrink-0 border-b px-4 py-2 text-xs text-muted-foreground">
+              Matching the queue search for &ldquo;{query}&rdquo;
+            </p>
+          ) : null}
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            {count === 0 ? (
+              <div className="px-4 py-6 text-sm italic text-muted-foreground">
+                No contacts in this bucket
+              </div>
+            ) : (
+              <div className="divide-y divide-border/30">
+                {view.cards.map((card) => (
+                  <BandContactRow
+                    key={card.key}
+                    card={card}
+                    bandKey={band.key}
+                    comm={
+                      card.contactId
+                        ? commByContactId.get(card.contactId) ?? null
+                        : null
+                    }
+                    onOpen={onCardClick}
+                    showRelationship={view.showRelationship}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="flex shrink-0 justify-end border-t px-4 py-3">
+            <DialogClose render={<Button variant="outline" size="sm" />}>
+              Close
+            </DialogClose>
+          </div>
+        </DialogContent>
+      ) : null}
+      {children}
+    </Dialog>
   );
 }
 

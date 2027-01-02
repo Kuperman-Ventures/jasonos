@@ -55,6 +55,43 @@ export function beeperUnavailableMessage(opts: {
   return `No Beeper data synced (couldn’t reach ${base}). Keep Beeper Desktop open and Tailscale Funnel up, or paste the Funnel URL in Settings → Beeper.`;
 }
 
+/**
+ * Hard wall-clock budget for Beeper Sync over Funnel.
+ * Interactive Sync (server action) must finish and write sync_log before the
+ * platform kills the request — otherwise Beeper stays "running" with no log row
+ * while Test Connection still looks fine.
+ */
+export function beeperSyncDeadlines(opts?: {
+  now?: number;
+  budgetMs?: number;
+  reserveMs?: number;
+}): {
+  budgetMs: number;
+  deadlineAt: number;
+  fetchDeadlineAt: number;
+} {
+  const now = opts?.now ?? Date.now();
+  const budgetMs = Math.max(
+    15_000,
+    Math.min(240_000, opts?.budgetMs ?? 55_000)
+  );
+  const reserveMs = Math.max(
+    3_000,
+    Math.min(30_000, opts?.reserveMs ?? 10_000)
+  );
+  const fetchWindow = Math.max(10_000, budgetMs - reserveMs);
+  return {
+    budgetMs,
+    deadlineAt: now + budgetMs,
+    fetchDeadlineAt: now + fetchWindow,
+  };
+}
+
+/** True when Sync should stop opening more Beeper chats and flush what it has. */
+export function beeperSyncPastDeadline(deadlineAt: number, now = Date.now()): boolean {
+  return now >= deadlineAt;
+}
+
 /** Reject Sync-toast paste-ins and other non-token junk before fetch. */
 export function describeBeeperTokenProblem(token: string): string | null {
   const value = token.trim();

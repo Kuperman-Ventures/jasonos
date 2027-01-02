@@ -169,6 +169,13 @@ export async function createMeeting(input: {
     .single();
   if (error) return { ok: false, error: error.message };
 
+  try {
+    const { watchContact } = await import("@/lib/apollo-watch");
+    await watchContact(input.contactId, "meeting attached");
+  } catch (error) {
+    console.error("[apollo-watch]", error instanceof Error ? error.message : String(error));
+  }
+
   revalidatePath("/activity");
   return { ok: true, meeting: rowToMeeting(data) };
 }
@@ -278,6 +285,13 @@ export async function markMeetingHeld(
     .single();
   if (error) return { ok: false, error: error.message };
 
+  try {
+    const { watchContact } = await import("@/lib/apollo-watch");
+    await watchContact(contactId, "meeting completed");
+  } catch (watchError) {
+    console.error("[apollo-watch]", watchError instanceof Error ? watchError.message : String(watchError));
+  }
+
   revalidatePath("/activity");
   return { ok: true, meeting: rowToMeeting(data) };
 }
@@ -326,11 +340,20 @@ export async function setMeetingStatus(
   if (!hasConfig()) return { ok: false, error: "Not configured." };
   if (!id) return { ok: false, error: "id is required." };
   const sb = createServiceRoleClient();
+  const { data: existing } = await sb.from("meetings").select("contact_id").eq("id", id).maybeSingle();
   const { error } = await sb
     .from("meetings")
     .update({ status, updated_at: new Date().toISOString() })
     .eq("id", id);
   if (error) return { ok: false, error: error.message };
+  if (status === "held" && existing?.contact_id) {
+    try {
+      const { watchContact } = await import("@/lib/apollo-watch");
+      await watchContact(String(existing.contact_id), "meeting completed");
+    } catch (watchError) {
+      console.error("[apollo-watch]", watchError instanceof Error ? watchError.message : String(watchError));
+    }
+  }
   revalidatePath("/activity");
   return { ok: true };
 }

@@ -72,6 +72,8 @@ export interface ListingDraft {
   jobUrl: string | null;
   compensation: string | null;
   company: string | null;
+  location: string | null;
+  parser: "linkedin" | "google" | null;
 }
 
 export function dedupeListingDrafts(rows: ListingDraft[]): ListingDraft[] {
@@ -89,6 +91,8 @@ export function dedupeListingDrafts(rows: ListingDraft[]): ListingDraft[] {
       jobUrl: row.jobUrl ?? prev.jobUrl,
       compensation: row.compensation ?? prev.compensation,
       company: row.company ?? prev.company,
+      location: row.location ?? prev.location,
+      parser: row.parser ?? prev.parser,
     });
   }
   return [...byKey.values()];

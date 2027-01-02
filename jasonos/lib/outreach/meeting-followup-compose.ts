@@ -133,19 +133,19 @@ function draftFailsChecks(
 
 function wordCount(body: string): number {
   return body
-    .replace(/\n*Jason\s*$/i, "")
+    .replace(/\n*(Best,?\s*)?Jason\s*$/i, "")
     .trim()
     .split(/\s+/)
     .filter(Boolean).length;
 }
 
 function looksLikeThankYouFollowup(body: string): boolean {
-  // Greeting + sign-off + real paragraphs; not a one-liner or a novel.
+  // Greeting + sign-off + real paragraphs; ~90–150 words (prompt target).
   const lines = body.replace(/\r\n/g, "\n").trim().split("\n");
   if (lines.length < 4) return false;
   if (!/\bJason\s*$/i.test(body)) return false;
   if (wordCount(body) < 40) return false;
-  if (wordCount(body) > 140) return false;
+  if (wordCount(body) > 170) return false;
   return true;
 }
 
@@ -213,24 +213,25 @@ ${NO_AI_SLOP_WRITING_RULES}
 
 ${guidance}
 
-Greet by first name. Sign off "Jason" on its own line. Hyphens, not em dashes.
+Greet by first name. Close with Best, then Jason on its own line. Hyphens, not em dashes.
 Return STRICT JSON only: {"subject":"...","body":"...","confirmFacts":[...]}`;
 
   const meetingKind = plan.firstMeeting
     ? "FIRST MEETING (do not say reconnect / catch up after years)"
     : "RECONNECT only if the source clearly supports prior relationship";
 
-  const user = `Write the post-meeting thank-you / close-the-loop email FROM Jason TO ${who === "there" ? "the recipient" : who}.
+  const user = `Write the personal relationship follow-up FROM Jason TO ${who === "there" ? "the recipient" : who}.
+Write less. Do not narrate their stories back to them. Do not manufacture insight.
 Meeting title: ${input.title || "Meeting"}
 Meeting kind: ${meetingKind}
 WHEN: ${whenPhrase}
 
 ${formatPlanForComposePrompt(plan)}
 
-Meeting notes (for grounding only — do not invent beyond the approved plan):
+Meeting notes (grounding only — do not invent beyond notes + approved plan):
 ${notes ? notes.slice(0, 1_500) : "(none)"}
 
-Meeting transcript (for grounding only):
+Meeting transcript (preferred source — pick sparingly what belongs in the email):
 ${transcript ? transcript.slice(0, 10_000) : "(none)"}`;
 
   const providerOptions = hasDirectAnthropicKey()
@@ -247,7 +248,7 @@ ${transcript ? transcript.slice(0, 10_000) : "(none)"}`;
   try {
     const { text } = await generateText({
       model: heavyModel(),
-      maxOutputTokens: 900,
+      maxOutputTokens: 1_000,
       system,
       messages: [{ role: "user", content: user }],
       providerOptions,
@@ -285,16 +286,21 @@ ${transcript ? transcript.slice(0, 10_000) : "(none)"}`;
       draftViolatesApprovedPlan(draft.body, plan)
         ? "Last draft broke the approved plan (invented owes, asked them for times, or used banned phrases)."
         : "Last draft failed quality checks.",
-      wordCount(draft.body) > 120 ? "Cut to 120 words or fewer." : "",
-      !/\bJason\s*$/i.test(draft.body) ? 'Sign off with "Jason" on its own line.' : "",
-      "Rewrite ONLY from the approved plan. Skip owe sentences when owes are none. If times are listed, offer those times — never ask them for windows.",
+      wordCount(draft.body) > 150 ? "Cut to 90-150 words. Write less." : "",
+      wordCount(draft.body) < 60
+        ? "Add one genuine personal or mutual connection — not commentary on what they said."
+        : "",
+      !/\bJason\s*$/i.test(draft.body)
+        ? "Close with Best, then Jason on its own line."
+        : "",
+      "No narration ('you mentioned', 'the story you told'). No artificial insight ('stuck with me', 'the gap between', 'mental models'). Ordinary spoken language — should feel like a 3-minute note. Skip owe sentences when owes are none. If times are listed, offer those times — never ask them for windows.",
     ]
       .filter(Boolean)
       .join(" ");
 
     const { text: retryText } = await generateText({
       model: heavyModel(),
-      maxOutputTokens: 900,
+      maxOutputTokens: 1_000,
       system,
       messages: [
         { role: "user", content: user },

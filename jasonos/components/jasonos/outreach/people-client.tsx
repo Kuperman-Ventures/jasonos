@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import {
   Link2,
   Mail,
+  Plus,
   Star,
   Tag as TagIcon,
   ListOrdered,
@@ -21,6 +22,7 @@ import { RelationshipBadge } from "@/components/jasonos/outreach/relationship-ba
 import { TierDegreeBadge } from "@/components/jasonos/outreach/tier-degree-badge";
 import { ContactAvatar } from "@/components/jasonos/outreach/contact-avatar";
 import { OutreachModal } from "@/components/jasonos/outreach/outreach-modal";
+import { ContactCreateModal } from "@/components/jasonos/outreach/contact-create-modal";
 import {
   CADENCE_INTERVALS,
   CADENCE_LABELS,
@@ -51,6 +53,10 @@ import {
   comparePeople,
   type PeopleSortKey,
 } from "@/lib/outreach/people-sort";
+import {
+  touchCapsuleLabel,
+  type TouchCapsule,
+} from "@/lib/outreach/touch-capsule";
 
 type RelFilter = RelationshipType | "unclassified";
 
@@ -76,6 +82,7 @@ export function OutreachPeopleClient({ people }: { people: OutreachPerson[] }) {
   );
   const [sort, setSort] = useState<PeopleSortKey>("added");
   const [modalTarget, setModalTarget] = useState<OutreachPerson | null>(null);
+  const [addContactOpen, setAddContactOpen] = useState(false);
   const [openedLinkedContactId, setOpenedLinkedContactId] = useState<string | null>(null);
   if (
     linkedContactId &&
@@ -177,11 +184,18 @@ export function OutreachPeopleClient({ people }: { people: OutreachPerson[] }) {
             <h1 className="text-xl font-semibold tracking-tight">People</h1>
             <p className="mt-1 text-xs text-muted-foreground">
               Everyone in your relationship system. Classify, set cadence, and
-              flag VIPs. Add new people from the global &ldquo;+ Add
-              contact&rdquo; button.
+              flag VIPs.
             </p>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setAddContactOpen(true)}
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add contact
+            </Button>
             <Button
               variant="outline"
               size="sm"
@@ -340,6 +354,11 @@ export function OutreachPeopleClient({ people }: { people: OutreachPerson[] }) {
           }}
         />
       ) : null}
+
+      <ContactCreateModal
+        open={addContactOpen}
+        onOpenChange={setAddContactOpen}
+      />
     </>
   );
 }
@@ -377,6 +396,7 @@ function PersonRow({
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <span className="truncate text-sm font-medium">{person.name}</span>
+            <TouchCapsuleBadge lastTouchDate={person.last_touch_date} />
             <TierDegreeBadge
               tier={person.relevance_tier}
               degree={person.network_degree}
@@ -674,6 +694,31 @@ function PersonControls({
         </select>
       </ControlField>
     </div>
+  );
+}
+
+const TOUCH_CAPSULE_STYLE: Record<TouchCapsule, string> = {
+  Today: "border-foreground bg-foreground text-background",
+  Yesterday: "border-foreground/40 bg-muted text-foreground",
+  "This Week": "border-border bg-muted/40 text-muted-foreground",
+};
+
+function TouchCapsuleBadge({
+  lastTouchDate,
+}: {
+  lastTouchDate: string | null;
+}) {
+  const label = touchCapsuleLabel(lastTouchDate);
+  if (!label) return null;
+  return (
+    <span
+      className={cn(
+        "inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[10px] font-medium",
+        TOUCH_CAPSULE_STYLE[label]
+      )}
+    >
+      {label}
+    </span>
   );
 }
 

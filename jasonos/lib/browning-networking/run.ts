@@ -54,6 +54,7 @@ import {
   followUpDraft,
   replySubject,
   schedulingDraft,
+  reofferDraft,
   packetEmailDraft,
   packetEmailSubject,
 } from "./draft";
@@ -70,9 +71,10 @@ import {
 import { loadBusy } from "./data";
 import { firstEligibleYmd, lastEligibleYmd, proposeSlots } from "./slots";
 import { isAlreadyTracked, FOLLOW_UP_LOOKBACK_DAYS, shouldQueueFollowUp } from "./follow-up";
-import { canEditOfferedTimes } from "./lanes";
+import { canEditOfferedTimes, canReofferTimes } from "./lanes";
 import { meetingBrief } from "./meeting-brief";
 import { matchOfferedSlot, replyWords } from "./chosen-time";
+import { refreshWaitingInviteSlots } from "./invite-refresh";
 import { sentReplyPatch } from "./sent-reply";
 import { extractDocxText, extractPdfText } from "@/lib/resume-customizer/extract";
 import { HANDOFF_OPENING, TRACY_EMAIL, type HandoffSlot, type HandoffStatus, type ParsedHandoff } from "./types";
@@ -162,7 +164,20 @@ export async function runBrowningNetworking(): Promise<BrowningRunResult> {
     await collapseDuplicateHandoffs(sb);
     await linkBrowningReferrals(sb);
     result.sentReplies = await detectSentReplies(sb);
+    try {
+      const { persistChosenSlotsFromReplies } = await import("./invite-refresh");
+      await persistChosenSlotsFromReplies(sb);
+    } catch (err) {
+      console.error("[browning-networking] chosen slot persist", err);
+    }
     await detectChosenTimes(sb);
+    try {
+      const { persistChosenSlotsFromReplies } = await import("./invite-refresh");
+      await persistChosenSlotsFromReplies(sb);
+      await refreshWaitingInviteSlots(sb, { useAi: true });
+    } catch (err) {
+      console.error("[browning-networking] invite refresh", err);
+    }
     try {
       const holds = await syncOpenHandoffHolds(sb, 30);
       if (!holds.ok) console.error("[browning-networking] tentative holds", holds.error);
@@ -1383,10 +1398,10 @@ async function detectSentReplies(sb: Sb): Promise<number> {
 async function detectChosenTimes(sb: Sb): Promise<void> {
   const { data, error } = await sb
     .from("browning_handoffs")
-    .select("id, contact_email, received_at, slots, status, call_starts_at")
+    .select("id, contact_email, received_at, slots, status, call_starts_at, reply_excerpt")
     .is("call_starts_at", null)
     .in("status", ["times_ready", "draft_ready", "acted_on", "follow_up"])
-    .limit(12);
+    .limit(40);
   if (error || !data?.length) return;
   for (const row of data) {
     const email = (row.contact_email as string | null) ?? "";
@@ -1394,14 +1409,23 @@ async function detectChosenTimes(sb: Sb): Promise<void> {
     const slots = asStoredSlots(row.slots);
     if (!email || !since || !slots.length) continue;
     const reply = await latestReplyFrom(email, since);
-    if (!reply) continue;
-    const words = replyWords(reply.body);
-    const chosen = matchOfferedSlot(slots, reply.body);
+    const body = reply?.body || String(row.reply_excerpt ?? "");
+    if (!body) continue;
+    const words = replyWords(body);
+    const openSlots = slots.filter((slot) => Date.parse(slot.start) > Date.now() - 5 * 60_000);
+    const stored = String(row.reply_excerpt ?? "");
+    const chosen =
+      matchOfferedSlot(openSlots, body) ??
+      (stored ? matchOfferedSlot(openSlots, stored) : null);
+    const excerpt = words.slice(0, 500) || null;
+    const excerptChanged = excerpt !== (stored || null);
     await sb
       .from("browning_handoffs")
       .update({
-        reply_excerpt: words.slice(0, 500) || null,
+        reply_excerpt: excerpt,
         chosen_slot_start: chosen?.start ?? null,
+        ...(excerptChanged && !chosen ? { invite_slots: null, reply_read: null } : {}),
+        ...(chosen ? { invite_slots: openSlots, reply_read: "They picked one of the times you offered." } : {}),
       })
       .eq("id", row.id as string);
   }
@@ -1611,28 +1635,43 @@ export async function persistDraft(input: {
     .eq("id", input.handoffId)
     .maybeSingle();
   if (error || !data) return { ok: false, error: error?.message || "Handoff not found." };
-  if (
-    !canEditOfferedTimes({
-      status: data.status as HandoffStatus,
-      callStartsAt: (data.call_starts_at as string | null) ?? null,
-      sourceKind: (data.source_kind as string | null) ?? "intro",
-    })
-  ) {
+  const laneRow = {
+    status: data.status as HandoffStatus,
+    callStartsAt: (data.call_starts_at as string | null) ?? null,
+    sourceKind: (data.source_kind as string | null) ?? "intro",
+    replyExcerpt: (data.reply_excerpt as string | null) ?? null,
+    chosenSlotStart: (data.chosen_slot_start as string | null) ?? null,
+  };
+  const reoffer = canReofferTimes(laneRow);
+  if (!canEditOfferedTimes(laneRow) && !reoffer) {
     return { ok: false, error: "This meeting is already set." };
   }
   const isPacket = data.source_kind === "packet";
   if (!isPacket && !input.slots.length) {
     return { ok: false, error: "Add at least one time first." };
   }
+  if (reoffer && input.slots.length < 1) {
+    return { ok: false, error: "Add at least one time first." };
+  }
 
   const name = (data.contact_name as string | null) ?? null;
-  const body = isPacket
-    ? packetEmailDraft({ name, slots: input.slots })
-    : schedulingDraft({ name, slots: input.slots });
+  const body = reoffer
+    ? reofferDraft({
+        name,
+        slots: input.slots,
+        replyRead: (data.reply_read as string | null) ?? null,
+      })
+    : isPacket
+      ? packetEmailDraft({ name, slots: input.slots })
+      : schedulingDraft({ name, slots: input.slots });
   const to = (data.contact_email as string | null) || "";
-  const subject = isPacket
-    ? packetEmailSubject(name)
-    : replySubject(data.subject as string | null);
+  const subject = reoffer
+    ? replySubject(
+        (data.last_outreach_subject as string | null) || (data.subject as string | null)
+      )
+    : isPacket
+      ? packetEmailSubject(name)
+      : replySubject(data.subject as string | null);
   const accountEmail = data.gmail_account as string;
   const url = replyComposeUrl({
     to,
@@ -1663,11 +1702,16 @@ export async function persistDraft(input: {
     }
   }
 
-  const status = data.status === "times_ready" ? "draft_ready" : data.status;
+  const status = reoffer
+    ? data.status
+    : data.status === "times_ready"
+      ? "draft_ready"
+      : data.status;
   const { error: updateError } = await sb
     .from("browning_handoffs")
     .update({
       slots: input.slots,
+      ...(reoffer ? { invite_slots: input.slots } : {}),
       draft_body: body,
       gmail_draft_id: gmailDraftId,
       gmail_draft_url: url,

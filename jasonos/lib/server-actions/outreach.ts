@@ -26,6 +26,8 @@ import {
   insertContactTouches,
   type TouchChannel,
 } from "@/lib/outreach/touch-capture";
+import { watchContact } from "@/lib/apollo-watch";
+import { isQueueIntent } from "@/lib/apollo-watch-rules";
 import { refreshContactPhotoFromLeadDelta } from "@/lib/server-actions/contact-photo";
 import { normalizeLinkedInUrl } from "@/lib/integrations/leaddelta";
 
@@ -729,6 +731,14 @@ export async function setContactIntent(
       };
     }
     return { ok: false, error: error.message };
+  }
+
+  if (isQueueIntent(intent)) {
+    try {
+      await watchContact(contactId, "added to the outreach queue");
+    } catch (error) {
+      console.error("[apollo-watch]", error instanceof Error ? error.message : String(error));
+    }
   }
 
   revalidate();

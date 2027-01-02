@@ -56,6 +56,7 @@ export function EmailBuilderClient() {
   );
   const [answers, setAnswers] = useState<BuilderAnswers>(DEFAULT_ANSWERS);
   const [draft, setDraft] = useState<BuilderDraft | null>(null);
+  const [contextSources, setContextSources] = useState<string[]>([]);
   const [pending, startTransition] = useTransition();
   const [phrases, setPhrases] = useState<BuilderPhrase[]>([]);
   // "remember" and "tone" follow the closeness slider until the user drags
@@ -146,6 +147,7 @@ export function EmailBuilderClient() {
   };
 
   const asRecipient = (c: EmailTemplateContactHit): BuilderRecipient => ({
+    id: c.id,
     name: c.name,
     firm: c.firm,
     title: c.title,
@@ -163,17 +165,19 @@ export function EmailBuilderClient() {
         recipient: asRecipient(recipient),
         answers,
       });
-      setDraft(res.draft);
-      setStep("preview");
-      if (!res.ok) {
-        toast.warning(res.error);
-      } else if (res.source === "fallback") {
-        toast.info(
-          "Drafting model unavailable - used a local starter (your notes were rewritten into sentences, not pasted)."
-        );
-      } else {
-        toast.success("Draft ready. Edit and send from Mail.");
+      if (!res.ok || !res.draft) {
+        toast.error(res.error);
+        return;
       }
+      const sources = res.contextSources ?? [];
+      setDraft(res.draft);
+      setContextSources(sources);
+      setStep("preview");
+      toast.success(
+        sources.length
+          ? `Draft ready using ${sources.join(", ")}. Edit and send from Mail.`
+          : "Draft ready (no prior JasonOS history found for this contact). Edit and send from Mail."
+      );
     });
   };
 
@@ -204,6 +208,7 @@ export function EmailBuilderClient() {
     setRecipient(null);
     setAnswers(DEFAULT_ANSWERS);
     setDraft(null);
+    setContextSources([]);
     setLinked({ remember: true, tone: true });
   };
 
@@ -250,6 +255,7 @@ export function EmailBuilderClient() {
         <PreviewStep
           recipient={recipient}
           draft={draft}
+          contextSources={contextSources}
           onChange={setDraft}
           onBack={() => setStep("questions")}
           onRegenerate={generate}
@@ -509,7 +515,7 @@ function QuestionsStep({
           <PhraseMemoryField
             field="relationship"
             label={fields.relationship.label}
-            hint="notes only. the draft rewrites these"
+            hint="Private briefing for AI — not email copy"
             value={answers.relationship}
             onChange={(v) => set("relationship", v)}
             placeholder={fields.relationship.placeholder}
@@ -522,7 +528,7 @@ function QuestionsStep({
           <PhraseMemoryField
             field="detail"
             label={fields.detail.label}
-            hint="notes only. the draft rewrites these"
+            hint="Private briefing for AI — not email copy"
             value={answers.detail}
             onChange={(v) => set("detail", v)}
             placeholder={fields.detail.placeholder}
@@ -537,7 +543,7 @@ function QuestionsStep({
         <PhraseMemoryField
           field="ask"
           label={fields.ask.label}
-          hint="notes only. the draft rewrites these"
+          hint="Private briefing — your intent can become the ask, rewritten"
           value={answers.ask}
           onChange={(v) => set("ask", v)}
           placeholder={fields.ask.placeholder}
@@ -555,7 +561,7 @@ function QuestionsStep({
           {pending ? (
             <>
               <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-              Drafting…
+              Reading history + drafting…
             </>
           ) : (
             <>
@@ -572,6 +578,7 @@ function QuestionsStep({
 function PreviewStep({
   recipient,
   draft,
+  contextSources,
   onChange,
   onBack,
   onRegenerate,
@@ -582,6 +589,7 @@ function PreviewStep({
 }: {
   recipient: EmailTemplateContactHit;
   draft: BuilderDraft;
+  contextSources: string[];
   onChange: (d: BuilderDraft) => void;
   onBack: () => void;
   onRegenerate: () => void;
@@ -639,6 +647,11 @@ function PreviewStep({
             Tweak anything below, then open Apple Mail with To, subject, and
             body filled in. Do the final edit and send there - JasonOS picks up
             the send from your synced inbox.
+          </p>
+          <p className="mt-1.5 text-[11px] text-muted-foreground">
+            {contextSources.length
+              ? `Used JasonOS context: ${contextSources.join(", ")}.`
+              : "No JasonOS relationship history was found for this contact."}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">

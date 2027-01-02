@@ -109,7 +109,7 @@ describe("parseMorningBrief newsletter", () => {
 
   it("does not treat a Gmail permalink as an article link", () => {
     const story = parseNewsletterStory(
-      "[The Hugging Face attack was worse than we thought](https://mail.google.com/mail/u/0/#all/1a05a6d4906b5048) — A 91-page METR/Redwood report."
+      "[The Hugging Face attack was worse than we thought](https://mail.google.com/mail/?authuser=jason@kupermanadvisors.com#all/1a05a6d4906b5048) — A 91-page METR/Redwood report."
     );
     assert.ok(story);
     assert.equal(story!.title, "The Hugging Face attack was worse than we thought");

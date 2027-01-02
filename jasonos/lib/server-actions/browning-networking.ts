@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { recordUserAction } from "@/lib/actions/action-log";
 import { etYmd } from "@/lib/dates";
 import { loadBusy } from "@/lib/browning-networking/data";
-import { canEditOfferedTimes } from "@/lib/browning-networking/lanes";
+import { canEditOfferedTimes, canReofferTimes } from "@/lib/browning-networking/lanes";
 import { connectMeetingTitle } from "@/lib/browning-networking/draft";
 import { composeThankYouDraft } from "@/lib/browning-networking/thank-you-compose";
 import { searchGranolaForContact } from "@/lib/integrations/granola";
@@ -13,7 +13,8 @@ import { buildBrowningPlan, loadHandoffForPrep } from "@/lib/browning-networking
 import { persistDraft, runBrowningNetworking } from "@/lib/browning-networking/run";
 import { createGoogleMeetInvite } from "@/lib/integrations/google-calendar";
 import { ADVISORS_ACCOUNT_EMAIL, listGoogleAccessTokens } from "@/lib/integrations/google-tokens";
-import { addCalendarDays, firstEligibleYmd } from "@/lib/browning-networking/slots";
+import { addCalendarDays, firstEligibleYmd, lastEligibleYmd } from "@/lib/browning-networking/slots";
+import { futureSlots, proposeInviteSlots } from "@/lib/browning-networking/reply-schedule";
 import type { HandoffSlot, HandoffStatus } from "@/lib/browning-networking/types";
 import { setCadence } from "@/lib/server-actions/outreach";
 import { appendSyncLog } from "@/lib/outreach/sync-log";
@@ -94,24 +95,28 @@ export async function saveHandoffSlots(
   const sb = createServiceRoleClient();
   const { data: existing, error: existingError } = await sb
     .from("browning_handoffs")
-    .select("status, call_starts_at, source_kind")
+    .select("status, call_starts_at, source_kind, reply_excerpt, chosen_slot_start")
     .eq("id", handoffId)
     .maybeSingle();
   if (existingError || !existing) {
     return { ok: false, error: existingError?.message || "Handoff not found." };
   }
-  if (
-    !canEditOfferedTimes({
-      status: existing.status as HandoffStatus,
-      callStartsAt: (existing.call_starts_at as string | null) ?? null,
-      sourceKind: (existing.source_kind as string | null) ?? "intro",
-    })
-  ) {
+  const laneRow = {
+    status: existing.status as HandoffStatus,
+    callStartsAt: (existing.call_starts_at as string | null) ?? null,
+    sourceKind: (existing.source_kind as string | null) ?? "intro",
+    replyExcerpt: (existing.reply_excerpt as string | null) ?? null,
+    chosenSlotStart: (existing.chosen_slot_start as string | null) ?? null,
+  };
+  if (!canEditOfferedTimes(laneRow) && !canReofferTimes(laneRow)) {
     return { ok: false, error: "This meeting is already set." };
   }
   const { error } = await sb
     .from("browning_handoffs")
-    .update({ slots: cleaned.slots })
+    .update({
+      slots: cleaned.slots,
+      ...(canReofferTimes(laneRow) ? { invite_slots: cleaned.slots } : {}),
+    })
     .eq("id", handoffId);
   if (error) return { ok: false, error: error.message };
   const holdWarning = await syncHolds(sb, handoffId);
@@ -426,7 +431,7 @@ export async function sendMeetInvite(
   const sb = createServiceRoleClient();
   const { data, error } = await sb
     .from("browning_handoffs")
-    .select("contact_name, contact_email, slots, call_starts_at, brief")
+    .select("contact_name, contact_email, slots, invite_slots, reply_excerpt, chosen_slot_start, call_starts_at, brief")
     .eq("id", handoffId)
     .maybeSingle();
   if (error || !data) return { ok: false, error: error?.message || "Handoff not found." };
@@ -434,8 +439,24 @@ export async function sendMeetInvite(
   const email = (data.contact_email as string | null) ?? "";
   if (!email) return { ok: false, error: "No email address for this person." };
   const slots = Array.isArray(data.slots) ? (data.slots as HandoffSlot[]) : [];
-  const slot = slots.find((item) => item?.start && Date.parse(item.start) === Date.parse(slotStart));
-  if (!slot?.start || !slot.end) return { ok: false, error: "Pick one of the times you offered." };
+  const inviteSlots = Array.isArray(data.invite_slots) ? (data.invite_slots as HandoffSlot[]) : [];
+  let slot =
+    [...futureSlots(inviteSlots), ...futureSlots(slots)].find(
+      (item) => item?.start && Date.parse(item.start) === Date.parse(slotStart)
+    ) ?? null;
+  if (!slot?.start && data.reply_excerpt) {
+    const now = new Date();
+    const busy = await loadBusy(etYmd(now), addCalendarDays(lastEligibleYmd(now), 35));
+    const proposed = proposeInviteSlots({
+      reply: String(data.reply_excerpt),
+      now,
+      busy,
+      offeredSlots: slots,
+      chosenSlotStart: (data.chosen_slot_start as string | null) ?? null,
+    });
+    slot = proposed.slots.find((item) => Date.parse(item.start) === Date.parse(slotStart)) ?? null;
+  }
+  if (!slot?.start || !slot.end) return { ok: false, error: "Pick one of the times listed for this invite." };
   if (Date.parse(slot.start) < Date.now() - 5 * 60 * 1000) {
     return { ok: false, error: "That time has already passed." };
   }

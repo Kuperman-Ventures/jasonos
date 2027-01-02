@@ -24,7 +24,7 @@ interface CacheRow {
 }
 
 const GMAIL_ID_RE =
-  /mail\.google\.com\/mail\/(?:u\/[^/#]+\/)?#(?:all|inbox|imp|starred|label\/[^/]+)\/([A-Za-z0-9_-]+)/i;
+  /mail\.google\.com\/mail\/(?:(?:u\/[^/#]+\/)|(?:\?[^#]*))?#(?:all|inbox|imp|starred|sent|label\/[^/]+)\/([A-Za-z0-9_-]+)/i;
 
 export function extractGmailSourceId(url: string | null | undefined): string | null {
   if (!url) return null;

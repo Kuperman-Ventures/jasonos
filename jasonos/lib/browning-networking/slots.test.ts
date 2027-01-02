@@ -37,6 +37,31 @@ describe("slot proposal", () => {
     }
   });
 
+  it("does not offer Christmas", () => {
+    const slots = proposeSlots({
+      now: new Date("2026-12-22T17:00:00.000Z"),
+      busy: [],
+      availabilityNote: "6pm or later",
+    });
+    assert.ok(slots.length >= 1);
+    for (const slot of slots) {
+      assert.notEqual(etYmd(slot.start), "2026-12-25");
+      assert.notEqual(etYmd(slot.start), "2027-01-01");
+    }
+  });
+
+  it("does not offer a day before notBeforeYmd", () => {
+    const slots = proposeSlots({
+      now: MONDAY,
+      busy: [],
+      notBeforeYmd: "2026-10-06",
+    });
+    assert.equal(slots.length, 3);
+    for (const slot of slots) {
+      assert.ok(etYmd(slot.start) >= "2026-10-06");
+    }
+  });
+
   it("keeps after-5pm availability in the evening", () => {
     const slots = proposeSlots({
       now: MONDAY,

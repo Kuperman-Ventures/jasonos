@@ -2,12 +2,14 @@
 
 import { revalidatePath } from "next/cache";
 import {
-  searchGmailThreads,
+  GMAIL_SENT_SEARCH_PAGES,
+  searchGmailThreadPages,
   getGmailThread,
   listGmailDraftMessageIds,
 } from "@/lib/integrations/gmail";
 import {
   GMAIL_EXCLUDE_DRAFTS_QUERY,
+  GMAIL_SENT_MAIL_QUERY,
   isGmailDraftMessage,
   shouldCountGmailMessageForTouch,
 } from "@/lib/integrations/gmail-labels";
@@ -77,6 +79,10 @@ import {
   fetchBeeperTouchCandidatesForContact,
   isBeeperConfigured,
 } from "@/lib/integrations/beeper";
+import {
+  beeperSyncDeadlines,
+  beeperSyncPastDeadline,
+} from "@/lib/integrations/beeper-health";
 import { hasFullPersonName } from "@/lib/outreach/beeper-match";
 import { etEndOfWorkWeekYmd, gmailAfterSlashDate } from "@/lib/dates";
 import {
@@ -362,6 +368,7 @@ export async function syncOutreachFromGmail(opts?: {
   let stagedTotal = 0;
   let provocationInserted = 0;
   const provocationWarnings: string[] = [];
+  const scanWarnings: string[] = [];
   const mailboxErrors: string[] = [];
   const mailboxReports: Array<Record<string, unknown>> = [];
 
@@ -390,7 +397,7 @@ export async function syncOutreachFromGmail(opts?: {
     }
 
     try {
-      // Preload open drafts so a draft reply inside an in:sent thread never
+      // Preload open drafts so a draft reply inside a sent thread never
       // becomes an Engaged Today touch, even when labels look wrong.
       const openDraftIds = new Set<string>();
       try {
@@ -402,20 +409,27 @@ export async function syncOutreachFromGmail(opts?: {
         console.error("[outreach-sync.gmail] draft list failed", err);
       }
 
-      const sent = await searchGmailThreads({
-        query: `in:sent ${GMAIL_EXCLUDE_DRAFTS_QUERY} after:${afterDate}`,
+      const sent = await searchGmailThreadPages({
+        query: `${GMAIL_SENT_MAIL_QUERY} after:${afterDate}`,
         pageSize: 100,
+        maxPages: GMAIL_SENT_SEARCH_PAGES,
         accessToken: token,
       });
-      const wraps = await searchGmailThreads({
+      const wraps = await searchGmailThreadPages({
         query: `from:${OUTLOOK_WRAP_EMAIL} ${GMAIL_EXCLUDE_DRAFTS_QUERY} after:${afterDate}`,
         pageSize: 100,
+        maxPages: GMAIL_SENT_SEARCH_PAGES,
         accessToken: token,
       });
-      const threads = dedupeThreadsById([...sent, ...wraps]);
+      if (sent.truncated || wraps.truncated) {
+        scanWarnings.push(
+          `${accountEmail}: Gmail sent search stopped before the last page. Some older threads were not read.`
+        );
+      }
+      const threads = dedupeThreadsById([...sent.threads, ...wraps.threads]);
+      const fullThreads = await fetchGmailThreads(threads, token);
 
-      for (const t of threads) {
-        const full = await getGmailThread(t.id, token);
+      for (const full of fullThreads) {
         if (!full) continue;
 
         for (const m of full.messages) {
@@ -491,7 +505,7 @@ export async function syncOutreachFromGmail(opts?: {
                 m.snippet ||
                 (outbound ? "Email sent" : "Email received"),
               subject: m.subject ?? null,
-              thread_url: gmailThreadUrl(t.id),
+              thread_url: gmailThreadUrl(full.id),
             });
           }
         }
@@ -552,7 +566,7 @@ export async function syncOutreachFromGmail(opts?: {
     matchedTotal,
     skippedTotal,
     stagedTotal,
-    [...mailboxErrors, ...provocationWarnings]
+    [...mailboxErrors, ...provocationWarnings, ...scanWarnings]
   );
   if (provocationInserted) result.weeklyProvocations = provocationInserted;
   await log({
@@ -567,7 +581,7 @@ export async function syncOutreachFromGmail(opts?: {
     weeklyProvocations: provocationInserted,
     mailboxes: mailboxReports,
     errors: mailboxErrors,
-    warnings: provocationWarnings,
+    warnings: [...provocationWarnings, ...scanWarnings],
   });
   return result;
 }
@@ -836,10 +850,16 @@ export async function getUpcomingCalendarMeetings(opts?: {
 export async function syncOutreachFromBeeper(opts?: {
   daysBack?: number;
   runId?: string;
+  /** Wall-clock budget so Sync always finishes and writes sync_log. */
+  budgetMs?: number;
 }): Promise<SyncResult> {
   const daysBack = Math.max(1, Math.min(90, opts?.daysBack ?? 30));
   const log = (payload: Record<string, unknown>) =>
     recordSyncState("beeper", payload, opts?.runId);
+  const { fetchDeadlineAt } = beeperSyncDeadlines({
+    budgetMs: opts?.budgetMs,
+    reserveMs: 10_000,
+  });
 
   if (!process.env.SUPABASE_SERVICE_ROLE_KEY) {
     return errorResult("beeper", "Supabase service role is not configured.");
@@ -852,11 +872,14 @@ export async function syncOutreachFromBeeper(opts?: {
   }
 
   try {
-    const candidates = await fetchBeeperTouchCandidates({
+    const fetched = await fetchBeeperTouchCandidates({
       daysBack,
-      maxChats: 200,
+      maxChats: 80,
       includeInbound: true,
+      deadlineAt: fetchDeadlineAt,
     });
+    const candidates = fetched.candidates;
+    let truncated = fetched.truncated;
     const lookup = await buildContactLookup();
     if (!lookup.rows.length) {
       await log({
@@ -866,6 +889,10 @@ export async function syncOutreachFromBeeper(opts?: {
         candidates: candidates.length,
         skipped: candidates.length,
         daysBack,
+        chatsConsidered: fetched.chatsConsidered,
+        chatsScanned: fetched.chatsScanned,
+        chatsFailed: fetched.chatsFailed,
+        truncated,
         note: "No contacts to match.",
       });
       return {
@@ -927,10 +954,18 @@ export async function syncOutreachFromBeeper(opts?: {
     let namedLookups = 0;
     let namedMatched = 0;
     const namedMisses: string[] = [];
-    const dueQueue = [...dueUnmatched];
+    const dueQueue = beeperSyncPastDeadline(fetchDeadlineAt)
+      ? []
+      : [...dueUnmatched];
+    if (dueUnmatched.length && dueQueue.length === 0) truncated = true;
     await Promise.all(
       Array.from({ length: Math.min(2, dueQueue.length) }, async () => {
         while (dueQueue.length) {
+          if (beeperSyncPastDeadline(fetchDeadlineAt)) {
+            truncated = true;
+            dueQueue.length = 0;
+            return;
+          }
           const contact = dueQueue.shift();
           if (!contact) return;
           namedLookups += 1;
@@ -959,6 +994,7 @@ export async function syncOutreachFromBeeper(opts?: {
             namedMisses.push(contact.name);
             if (err instanceof BeeperUnavailableError) {
               dueQueue.length = 0;
+              truncated = true;
               return;
             }
             console.warn("[outreach-sync.beeper.namedLookup]", contact.name, err);
@@ -987,6 +1023,10 @@ export async function syncOutreachFromBeeper(opts?: {
       namedMatched,
       namedMisses,
       daysBack,
+      chatsConsidered: fetched.chatsConsidered,
+      chatsScanned: fetched.chatsScanned,
+      chatsFailed: fetched.chatsFailed,
+      truncated,
     });
     revalidatePaths();
 
@@ -997,16 +1037,40 @@ export async function syncOutreachFromBeeper(opts?: {
       skipped,
       staged.created
     );
+    if (candidates.length === 0 && fetched.chatsScanned === 0 && truncated) {
+      // Already wrote sync_log above — return soft-skip without a second row.
+      return {
+        ok: true,
+        source: "beeper",
+        matched: 0,
+        inserted: 0,
+        duplicates: 0,
+        cadenceUpdates: 0,
+        skipped: 0,
+        unavailable: true,
+        error:
+          "No Beeper data synced (Sync ran out of time before chats loaded). Keep Beeper Desktop open and Tailscale Funnel up, then hit Sync again.",
+      };
+    }
     if (candidates.length === 0) {
       return {
         ...result,
-        error: "Beeper reachable — no recent 1:1 chats found",
+        error: truncated
+          ? "Beeper reachable — Sync timed out before reading chats"
+          : "Beeper reachable — no recent 1:1 chats found",
       };
     }
     if (touches.length === 0 && skipped > 0) {
       return {
         ...result,
         error: `Beeper found ${candidates.length} messages; none matched contacts (${skipped} unmatched)`,
+      };
+    }
+    if (truncated && insert.inserted === 0) {
+      return {
+        ...result,
+        error:
+          "Beeper Sync finished early to avoid hanging. Keep the Mac Mini awake and hit Sync again for the rest.",
       };
     }
     return result;
@@ -1025,7 +1089,7 @@ export async function syncOutreachFromBeeper(opts?: {
     }
     console.error("[outreach-sync.beeper]", err);
     const msg = err instanceof Error ? err.message : "Beeper sync failed.";
-    await log({ ok: false, error: msg });
+    await log({ ok: false, error: msg }).catch(() => undefined);
     return errorResult("beeper", msg);
   }
 }
@@ -1384,6 +1448,27 @@ function oneLine(value: string | null | undefined): string {
 
 function dedupeThreadsById<T extends { id: string }>(threads: T[]): T[] {
   return [...new Map(threads.map((t) => [t.id, t])).values()];
+}
+
+/** Open threads a few at a time so a full sent-mail scan stays inside the sync budget. */
+async function fetchGmailThreads(
+  threads: Array<{ id: string }>,
+  token: string
+): Promise<Array<Awaited<ReturnType<typeof getGmailThread>>>> {
+  const out: Array<Awaited<ReturnType<typeof getGmailThread>>> = new Array(
+    threads.length
+  );
+  let next = 0;
+  const workers = Array.from({ length: Math.min(4, threads.length) }, async () => {
+    while (next < threads.length) {
+      const index = next;
+      next += 1;
+      const thread = threads[index];
+      out[index] = thread ? await getGmailThread(thread.id, token) : null;
+    }
+  });
+  await Promise.all(workers);
+  return out;
 }
 
 function revalidatePaths() {

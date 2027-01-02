@@ -216,6 +216,10 @@ export async function insertContactTouches(
   await applyFirstContactFromTouches(client, written).catch((err) => {
     console.error("[touches.firstContact]", err);
   });
+  const { noteSentTouches } = await import("@/lib/apollo-watch");
+  await noteSentTouches(written).catch((err) => {
+    console.error("[apollo-watch]", err instanceof Error ? err.message : String(err));
+  });
 
   // ---- Step 2: figure out which contacts had a NEW touch (latest per
   // contact) so we advance their cadence.

@@ -149,6 +149,7 @@ export async function scanSuggestedContacts(): Promise<
     const beeper = await syncOutreachFromBeeper({
       daysBack: SUGGESTED_SCAN_DAYS_BACK,
       runId,
+      budgetMs: 120_000,
     }).catch(scanPartFromUnknown);
     const capture = await captureEmailCandidates({
       days: SUGGESTED_SCAN_DAYS_BACK,

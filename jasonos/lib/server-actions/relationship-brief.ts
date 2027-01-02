@@ -5,6 +5,7 @@ import { callClaude } from "@/lib/ai/models";
 import { NO_AI_SLOP_WRITING_RULES } from "@/lib/ai/no-ai-slop";
 import { loadStoredAboutJason } from "@/lib/outreach/about-jason-store";
 import {
+  briefActionError,
   fillBriefPrompt,
   mergeDoneCommitments,
   missingRequiredBriefVariables,
@@ -146,6 +147,14 @@ function rowToBrief(
     nextMove: parseNextMove(row.next_move),
     stale: Boolean(row.stale),
   };
+}
+
+/** Cached brief row only — no stats/meetings fan-out. For draft prompts. */
+export async function getCachedRelationshipBrief(
+  contactId: string
+): Promise<RelationshipBrief | null> {
+  if (!hasConfig() || !contactId) return null;
+  return loadBriefRow(contactId);
 }
 
 export async function getRelationshipBrief(
@@ -353,6 +362,20 @@ function assembleBriefFromModel(
 }
 
 export async function generateRelationshipBrief(input: {
+  contactId: string;
+  promptOverride?: string | null;
+  persist?: boolean;
+}): Promise<Result<{ brief: RelationshipBrief; stats: BriefStats }>> {
+  try {
+    return await generateRelationshipBriefUnsafe(input);
+  } catch (err) {
+    const message = briefActionError(err);
+    console.error("[relationship-brief] generate", message);
+    return { ok: false, error: message };
+  }
+}
+
+async function generateRelationshipBriefUnsafe(input: {
   contactId: string;
   promptOverride?: string | null;
   persist?: boolean;

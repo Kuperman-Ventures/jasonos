@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { canEditOfferedTimes, handoffLane, isFollowUp } from "./lanes";
+import { canEditOfferedTimes, canReofferTimes, handoffLane, isFollowUp } from "./lanes";
 
 const BEFORE = new Date("2026-10-01T12:00:00.000Z");
 const AFTER = new Date("2026-10-20T12:00:00.000Z");
@@ -35,6 +35,37 @@ describe("handoff lanes", () => {
     assert.equal(
       handoffLane({ status: "follow_up", callStartsAt: FUTURE_START }, BEFORE),
       "scheduled"
+    );
+  });
+
+  it("restarts the three-time offer when they replied without picking a still-open slot", () => {
+    assert.equal(
+      canReofferTimes({
+        status: "acted_on",
+        callStartsAt: null,
+        replyExcerpt: "could we set something up for the new year?",
+        chosenSlotStart: null,
+      }),
+      true
+    );
+    assert.equal(
+      canReofferTimes({
+        status: "acted_on",
+        callStartsAt: null,
+        replyExcerpt: "Thursday works",
+        chosenSlotStart: FUTURE_START,
+        now: BEFORE,
+      }),
+      false
+    );
+    assert.equal(
+      canReofferTimes({
+        status: "acted_on",
+        callStartsAt: null,
+        replyExcerpt: null,
+        chosenSlotStart: null,
+      }),
+      false
     );
   });
 

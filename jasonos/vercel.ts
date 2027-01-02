@@ -46,6 +46,9 @@ export const config: VercelConfig = {
     "app/api/browning-networking/run/route.ts": { maxDuration: 60 },
     "app/api/browning-networking/holds/route.ts": { maxDuration: 60 },
     "app/api/browning-networking/reminders/route.ts": { maxDuration: 60 },
+    "app/api/webinars/week-email/route.ts": { maxDuration: 60 },
+    // Site traffic reads Vercel Web Analytics for three sites.
+    "app/api/cron/site-traffic/route.ts": { maxDuration: 300 },
     // Daily Sync: Gmail/Outlook/Calendar/Beeper + follow-up capture.
     "app/api/sync/daily/route.ts": { maxDuration: 300 },
     // Suggested Scan: 90-day Gmail + calendar + Beeper. Needs a long window.
@@ -74,11 +77,12 @@ export const config: VercelConfig = {
       path: "/api/browning-networking/run?source=cron",
       schedule: "30 11 * * 1-5",
     },
-    // Browning holds — weekdays every hour (EDT). Releases unbooked Hold ·
-    // events inside 24 hours without waiting for the morning full run.
+    // Browning holds — every hour, all week. Releases unbooked Hold · events
+    // inside 24 hours. Must run Sat/Sun too: a Monday hold needs to drop on
+    // Sunday, and weekday-only cron left those on the calendar all weekend.
     {
       path: "/api/browning-networking/holds?source=cron",
-      schedule: "5 * * * 1-5",
+      schedule: "5 * * * *",
     },
     // Browning meeting reminders — weekdays every hour (EDT). Attendee
     // reminder + Jason RSVP alert inside the 24h window.
@@ -91,6 +95,18 @@ export const config: VercelConfig = {
     {
       path: "/api/family-meeting/freeze-print?source=cron",
       schedule: "59 3 * * 6",
+    },
+    // Webinar week email — Monday 7:00am ET during EST (12:00 UTC).
+    // During EDT this fires at 8:00am ET. Summarizes the previous Mon–Sun week.
+    {
+      path: "/api/webinars/week-email?source=cron",
+      schedule: "0 12 * * 1",
+    },
+    // Site traffic — 06:10 America/New_York during EST (11:10 UTC).
+    // During EDT this fires at 07:10 ET. Vercel cron runs in UTC.
+    {
+      path: "/api/cron/site-traffic?source=cron",
+      schedule: "10 11 * * *",
     },
   ],
 };

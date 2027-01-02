@@ -87,9 +87,11 @@ To publish today's morning brief or inbox dispatch, use publish_morning_brief / 
 
 Connections Register (Settings -> Connections) tracks every access grant across Jason's accounts, automation tools and apps. Read it with get_connections_register and list_connection_changes. Keep it current with upsert_connection_grant, update_connection_grant, upsert_connection_node and upsert_connection_coverage; use import_connections_register for bulk loads. When access is removed, set status to revoked rather than deleting the row.
 
+Site traffic for kupermanadvisors.com, theaiarchitectbook.com, and refactorsprint.com is on CoSA -> Traffic Dashboard. Read it with get_site_traffic. That reads the daily store filled by the Vercel sync.
+
 The weekday Commitment Check publishes to the Commitments panel on Home with publish_commitment_check. Call get_commitment_check first and leave out items Jason marked done or dismissed. Keep scheduled items (or leave them out of a re-extract) — never re-add a rephrased duplicate of a done, dismissed, or scheduled promise from the same meeting. Read it later with get_commitment_check; mark items with set_commitment_item_state.
 
-Webinars: the weekday webinar run calls list_webinar_candidates, summarizes each session that has a transcript, and publishes with publish_webinar_session. Every session needs a topic_slug from list_webinar_topics (also returned by list_webinar_candidates). Propose a new topic with proposed_topic only when none of the active topics fits; Jason accepts or merges it on /webinars. Fridays it also calls publish_webinar_digest for the week. note_solo_long candidates wait for Jason to confirm on the Webinars page. If these tools are missing from a scheduled run, POST to https://jasonos.vercel.app/api/webinars/publish with the JasonOS Bearer password.
+Webinars: the weekday webinar run calls list_webinar_candidates, summarizes each session that has a transcript, and publishes with publish_webinar_session. Every session needs a topic_slug from list_webinar_topics (also returned by list_webinar_candidates). Propose a new topic with proposed_topic only when none of the active topics fits; Jason accepts or merges it on /webinars. Fridays it also calls publish_webinar_digest for the week. JasonOS itself emails a Monday morning HTML summary of the previous week — Claude does not send that mail. note_solo_long candidates wait for Jason to confirm on the Webinars page. If these tools are missing from a scheduled run, POST to https://jasonos.vercel.app/api/webinars/publish with the JasonOS Bearer password.
 
 Network Screen (Custom Comms > Network Screen) reads one person's visible LinkedIn connections, classifies every person into a lane (job_search, advisors, industry, or none), marks three as the intro ask (tier1), and keeps the rest of the useful people on the bench (tier2). Jason starts a screen in JasonOS and gives Claude a capture prompt. Claude pages the connections in Chrome and calls import_network_screen with the rows. JasonOS classifies the list. Never score, rank, or draft in the import step, and never send the intro request. Jason sends from Apple Mail and marks it requested in JasonOS. Each recommended person can carry a forwardable intro blurb written in the connector's voice; Jason copies it or includes it in the email. Read the bench with get_network_screen or list_network_bench.
 
@@ -735,7 +737,8 @@ export function registerJasonosTools(server: McpServer) {
     "get_job_alerts",
     {
       title: "Job alerts",
-      description: "Harvested job listings, keyword capsules, and last scan time.",
+      description:
+        "Harvested job listings (with location and triage status), keyword capsules, and last scan time. Passed listings are excluded.",
       inputSchema: z.object({
         limit: z.number().int().min(1).max(60).optional(),
       }),
@@ -959,6 +962,36 @@ export function registerJasonosTools(server: McpServer) {
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     async () => runTool(listWeeklyProvocations)
+  );
+
+  server.registerTool(
+    "get_site_traffic",
+    {
+      title: "Site traffic",
+      description:
+        "Traffic and outcomes for Kuperman Advisors, The AI Architect Book, Refactor Sprint, Agency ToolBox, and College Dashboard. Includes visitors, pageviews, referrers, custom events (cta_click, newsletter_signup_success, worksheet_download), contact-form inquiries, the Lossless subscriber totals and issues, and prospects on the Apollo Website watch list or in an active sequence who visited kupermanadvisors.com. Companies outside those lists are not included. Agency ToolBox counts include gtmtools.io because Vercel keeps those domains on one project. Agency ToolBox also lists automated smoke-test runs separately. Those runs are not included in the visitor count. days is the window for the lists and chart (default 30).",
+      inputSchema: z.object({
+        site: z
+          .enum(["ka", "book", "refactor"])
+          .optional()
+          .describe("ka = kupermanadvisors.com, book = theaiarchitectbook.com, refactor = refactorsprint.com"),
+        days: z.number().int().min(1).max(90).optional(),
+      }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async (args) =>
+      runTool(async () => {
+        const { addDaysYmd, etToday } = await import("@/lib/dates");
+        const { getSiteTrafficView, loadOutcomeTables } = await import("@/lib/site-traffic/store");
+        const today = etToday();
+        const days = args.days ?? 30;
+        const since = addDaysYmd(today, -(Math.min(90, Math.max(1, days)) - 1));
+        const [view, outcomes] = await Promise.all([
+          getSiteTrafficView({ site: args.site, days: args.days, today }),
+          loadOutcomeTables(since),
+        ]);
+        return { ok: true, ...view, ...outcomes };
+      })
   );
 
   server.registerTool(

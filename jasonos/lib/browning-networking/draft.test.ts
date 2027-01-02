@@ -7,6 +7,7 @@ import {
   packetEmailDraft,
   packetEmailSubject,
   packetLinkedInDraft,
+  reofferDraft,
   replyComposeUrl,
   schedulingDraft,
   thankYouDraft,
@@ -69,6 +70,25 @@ I replied because your note on commercialization and GTM matched the work we are
     assert.match(brief.overlap, /OUTFRONT/);
     assert.equal(brief.questions.length, 3);
     assert.match(brief.ask, /Two names/);
+  });
+
+  it("writes a reply that offers three new times after they did not pick one", () => {
+    const body = reofferDraft({
+      name: "James Brindle",
+      replyRead: "They asked to set something up for the new year.",
+      slots: [
+        { id: "a", start: "2027-01-05T16:00:00.000Z", end: "2027-01-05T16:30:00.000Z" },
+        { id: "b", start: "2027-01-06T19:00:00.000Z", end: "2027-01-06T19:30:00.000Z" },
+        { id: "c", start: "2027-01-07T15:00:00.000Z", end: "2027-01-07T15:30:00.000Z" },
+      ],
+    });
+    assert.match(body, /^James,/);
+    assert.match(body, /Happy to talk in the new year/);
+    assert.match(body, /Tue\. Jan 5 @ 11:00am ET/);
+    assert.match(body, /Wed\. Jan 6 @ 2:00pm ET/);
+    assert.match(body, /Thu\. Jan 7 @ 10:00am ET/);
+    assert.doesNotMatch(body, /Thank you Tracy/);
+    assert.doesNotMatch(body, /!/);
   });
 
   it("writes a first-touch note when Tracy did not CC the person", () => {

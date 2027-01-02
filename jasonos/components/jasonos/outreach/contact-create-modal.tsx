@@ -294,7 +294,7 @@ export function ContactCreateModal({
             </div>
           </div>
 
-          <DialogFooter className="shrink-0 border-t px-5 py-3">
+          <DialogFooter className="mx-0 mb-0 shrink-0 rounded-b-xl border-t bg-muted/50 px-5 py-3">
             <div className="ml-auto flex items-center gap-2">
               <Button
                 variant="outline"

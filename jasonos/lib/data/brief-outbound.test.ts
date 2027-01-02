@@ -21,7 +21,8 @@ describe("classifyBriefUrl", () => {
   });
 
   it("treats a Gmail thread permalink as email, not an article", () => {
-    const gmail = "https://mail.google.com/mail/u/0/#all/1a05a6d4906b5048";
+    const gmail =
+      "https://mail.google.com/mail/?authuser=jason@kupermanadvisors.com#all/1a05a6d4906b5048";
     assert.equal(classifyBriefUrl(gmail), "email");
     assert.equal(usableArticleUrl(gmail), null);
     assert.equal(isAllowedBriefHref(gmail, ["article"]), false);
@@ -29,8 +30,18 @@ describe("classifyBriefUrl", () => {
   });
 
   it("rejects a Gmail URL with no thread id", () => {
-    assert.equal(classifyBriefUrl("https://mail.google.com/mail/u/0/#inbox"), null);
-    assert.equal(usableArticleUrl("https://mail.google.com/mail/u/0/#inbox"), null);
+    assert.equal(
+      classifyBriefUrl(
+        "https://mail.google.com/mail/?authuser=jason@kupermanadvisors.com#inbox"
+      ),
+      null
+    );
+    assert.equal(
+      usableArticleUrl(
+        "https://mail.google.com/mail/?authuser=jason@kupermanadvisors.com#inbox"
+      ),
+      null
+    );
   });
 
   it("rejects Morning Brew issue landings (whole edition, not the story)", () => {

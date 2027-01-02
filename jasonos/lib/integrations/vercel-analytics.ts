@@ -35,8 +35,9 @@ export interface SiteTraffic {
   error?: string;
 }
 
-function creds() {
-  const token = process.env.VERCEL_ANALYTICS_TOKEN?.trim() || null;
+async function creds() {
+  const { resolveStoredApiKey } = await import("@/lib/integrations/stored-api-key");
+  const token = await resolveStoredApiKey("vercel_analytics", "VERCEL_ANALYTICS_TOKEN");
   const teamId =
     (process.env.VERCEL_TEAM_ID ?? process.env.VERCEL_ANALYTICS_TEAM_ID)?.trim() ||
     null;
@@ -56,7 +57,7 @@ async function aggregate(
   projectId: string,
   params: Record<string, string>
 ): Promise<Record<string, unknown>[] | null> {
-  const { token, teamId } = creds();
+  const { token, teamId } = await creds();
   if (!token) return null;
   const usp = new URLSearchParams({ projectId, ...params });
   if (teamId) usp.set("teamId", teamId);
@@ -85,7 +86,7 @@ export async function getSiteTraffic(input: {
 }): Promise<SiteTraffic> {
   const sinceDays = input.sinceDays ?? 30;
   const projectId = input.projectId?.trim() || "";
-  const { token } = creds();
+  const { token } = await creds();
   const base: SiteTraffic = {
     configured: false,
     ok: false,

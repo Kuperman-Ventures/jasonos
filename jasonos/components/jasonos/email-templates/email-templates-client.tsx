@@ -33,7 +33,7 @@ import {
   getCustomEmailTemplates,
   type EmailTemplateContactHit,
 } from "@/lib/server-actions/email-templates";
-import { recastTemplateValues } from "@/lib/server-actions/email-template-recast";
+import { draftTemplateEmail } from "@/lib/server-actions/email-template-recast";
 
 type Step = "pick" | "recipient" | "fill" | "preview";
 
@@ -47,6 +47,11 @@ export function EmailTemplatesClient() {
   const [previewValues, setPreviewValues] = useState<Record<string, string> | null>(
     null
   );
+  const [previewDraft, setPreviewDraft] = useState<{
+    subject: string;
+    body: string;
+  } | null>(null);
+  const [contextSources, setContextSources] = useState<string[]>([]);
   const [custom, setCustom] = useState<EmailTemplate[]>([]);
   const [recasting, startRecast] = useTransition();
 
@@ -79,20 +84,26 @@ export function EmailTemplatesClient() {
         ? fitTemplateValues(template, values)
         : values;
 
-  const subject = useMemo(
+  const renderedSubject = useMemo(
     () => (template ? renderTemplate(template.subjectTemplate, renderValues) : ""),
     [template, renderValues]
   );
-  const body = useMemo(
+  const renderedBody = useMemo(
     () => (template ? renderTemplate(template.bodyTemplate, renderValues) : ""),
     [template, renderValues]
   );
+  const subject =
+    step === "preview" && previewDraft ? previewDraft.subject : renderedSubject;
+  const body =
+    step === "preview" && previewDraft ? previewDraft.body : renderedBody;
 
   const selectTemplate = (t: EmailTemplate) => {
     setTemplate(t);
     setRecipient(null);
     setValues({});
     setPreviewValues(null);
+    setPreviewDraft(null);
+    setContextSources([]);
     setStep("recipient");
   };
 
@@ -123,12 +134,23 @@ export function EmailTemplatesClient() {
       return;
     }
     startRecast(async () => {
-      const recast = await recastTemplateValues({
+      const draft = await draftTemplateEmail({
         templateId: template.id,
         values,
+        contactId: recipient?.id ?? null,
+        recipientName: recipient?.name,
+        recipientFirm: recipient?.firm ?? null,
+        recipientEmail: recipient?.email ?? null,
       });
-      setPreviewValues(recast.values);
+      setPreviewValues(draft.values);
+      setPreviewDraft({ subject: draft.subject, body: draft.body });
+      setContextSources(draft.contextSources ?? []);
       setStep("preview");
+      if (draft.contextSources?.length) {
+        toast.success(`Draft ready using ${draft.contextSources.join(", ")}.`);
+      } else {
+        toast.info("Draft ready — no JasonOS history found for this contact.");
+      }
     });
   };
 
@@ -167,6 +189,8 @@ export function EmailTemplatesClient() {
     setRecipient(null);
     setValues({});
     setPreviewValues(null);
+    setPreviewDraft(null);
+    setContextSources([]);
   };
 
   return (
@@ -207,8 +231,11 @@ export function EmailTemplatesClient() {
           recipient={recipient}
           subject={subject}
           body={body}
+          contextSources={contextSources}
           onBack={() => {
             setPreviewValues(null);
+            setPreviewDraft(null);
+            setContextSources([]);
             setStep("fill");
           }}
           onOpenMail={openInMail}
@@ -481,7 +508,7 @@ function FillStep({
           {recasting ? (
             <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
           ) : null}
-          {recasting ? "Shaping your notes…" : "Preview draft"}
+          {recasting ? "Reading history + drafting…" : "Preview draft"}
         </Button>
       </div>
     </section>
@@ -493,6 +520,7 @@ function PreviewStep({
   recipient,
   subject,
   body,
+  contextSources,
   onBack,
   onOpenMail,
   onCopy,
@@ -502,6 +530,7 @@ function PreviewStep({
   recipient: EmailTemplateContactHit;
   subject: string;
   body: string;
+  contextSources: string[];
   onBack: () => void;
   onOpenMail: () => void;
   onCopy: () => void;
@@ -527,6 +556,11 @@ function PreviewStep({
             {template.title}. Opens your Mac&rsquo;s Mail app with To, subject,
             and body filled in. Do the final edit and send there - once it hits
             your synced inbox, JasonOS will pick it up and update the queue.
+          </p>
+          <p className="mt-1.5 text-[11px] text-muted-foreground">
+            {contextSources.length
+              ? `Used JasonOS context: ${contextSources.join(", ")}.`
+              : "No JasonOS relationship history was found for this contact."}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">

@@ -25,6 +25,8 @@ describe("browning packet", () => {
     assert.equal(isResumeFilename("Smith-CV.docx", "Jane Smith"), true);
     assert.equal(isResumeFilename("Smith_bio.pdf", "Jane Smith"), true);
     assert.equal(isResumeFilename("cover-letter.pdf", "Jane Smith"), false);
+    // Another person's labeled resume is not this contact's file.
+    assert.equal(isResumeFilename("Gillings_Angeline_Resume.docx", "James Brindle"), false);
   });
 
   it("lists other documents after picking the resume", () => {
@@ -40,6 +42,18 @@ describe("browning packet", () => {
       others.map((file) => file.filename),
       ["cover.pdf", "portfolio.pdf"]
     );
+  });
+
+  it("does not give a peer's labeled resume to another Client-to-Client contact", () => {
+    const files = [
+      {
+        filename: "Gillings_Angeline_Resume (1).docx",
+        bytes: Buffer.from("angeline"),
+        messageId: "client-to-client",
+      },
+    ];
+    assert.equal(pickResumeAttachment(files, "Angeline Gillings")?.filename, files[0]!.filename);
+    assert.equal(pickResumeAttachment(files, "James Brindle"), null);
   });
 
   it("builds intro reason from why they replied and Tracy's why", () => {

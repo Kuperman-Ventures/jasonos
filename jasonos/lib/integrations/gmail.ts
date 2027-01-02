@@ -28,8 +28,16 @@ import {
   isCalendarInviteSubject,
   isCalendarProxyAddress,
 } from "@/lib/outreach/mail-noise";
-import { GMAIL_EXCLUDE_DRAFTS_QUERY, shouldCountGmailMessageForTouch } from "@/lib/integrations/gmail-labels";
-import { buildPlainTextRawMessage } from "@/lib/integrations/gmail-mime";
+import {
+  GMAIL_EXCLUDE_DRAFTS_QUERY,
+  GMAIL_SENT_MAIL_QUERY,
+  shouldCountGmailMessageForTouch,
+} from "@/lib/integrations/gmail-labels";
+import { collectGmailThreadPages } from "@/lib/integrations/gmail-thread-pages";
+import {
+  buildHtmlRawMessage,
+  buildPlainTextRawMessage,
+} from "@/lib/integrations/gmail-mime";
 
 export { encodeMimeHeader } from "@/lib/integrations/gmail-mime";
 
@@ -157,6 +165,7 @@ interface GmailListResp {
 }
 interface GmailThreadsListResp {
   threads?: GmailThread[];
+  nextPageToken?: string;
 }
 interface GmailMsgResp {
   id: string;
@@ -517,8 +526,8 @@ export async function listRecentCounterparties(opts?: {
   }
 }
 
-export const SENT_FOLLOWUP_SCAN_MAX = 200;
-export const MEETING_FOLLOWUP_SENT_SCAN_MAX = 400;
+export const SENT_FOLLOWUP_SCAN_MAX = 1000;
+export const MEETING_FOLLOWUP_SENT_SCAN_MAX = 1000;
 
 /**
  * Sent mail from every connected Google mailbox (Advisors + personal).
@@ -541,7 +550,7 @@ export async function listGoogleSentMailHits(opts?: {
     try {
       const messages = await listMessageIds(
         token,
-        `in:sent -in:drafts -in:chats after:${after}`,
+        `${GMAIL_SENT_MAIL_QUERY} after:${after}`,
         max
       );
       const detailed = await mapWithConcurrency(messages, 4, (m) =>
@@ -617,7 +626,7 @@ export async function listSentRecipientTouches(opts?: {
     try {
       const messages = await listMessageIds(
         token,
-        `in:sent -in:drafts -in:chats after:${after}`,
+        `${GMAIL_SENT_MAIL_QUERY} after:${after}`,
         max
       );
       const detailed = await mapWithConcurrency(messages, 4, (m) =>
@@ -718,28 +727,61 @@ export async function getGmailMessagesFull(
   return detailed.map(mapGmailMessage);
 }
 
+/** Sent-mail sync reads this many Gmail pages. 100 threads a page covers a busy 90-day window. */
+export const GMAIL_SENT_SEARCH_PAGES = 20;
+
 export async function searchGmailThreads({
   query,
   pageSize = 5,
+  maxPages = 1,
   accessToken,
 }: {
   query: string;
   pageSize?: number;
+  /** 1 keeps the old one-page search. Sync passes a higher cap and reads every page. */
+  maxPages?: number;
   accessToken?: string;
 }): Promise<GmailThread[]> {
+  const found = await searchGmailThreadPages({
+    query,
+    pageSize,
+    maxPages,
+    accessToken,
+  });
+  return found.threads;
+}
+
+export async function searchGmailThreadPages({
+  query,
+  pageSize = 5,
+  maxPages = 1,
+  accessToken,
+}: {
+  query: string;
+  pageSize?: number;
+  maxPages?: number;
+  accessToken?: string;
+}): Promise<{ threads: GmailThread[]; truncated: boolean }> {
   const access = await getAccessToken(accessToken);
-  if (!access) return [];
+  if (!access) return { threads: [], truncated: false };
 
   try {
     const q = encodeURIComponent(query);
-    const list = await gmailFetch<GmailThreadsListResp>(
-      `/users/me/threads?maxResults=${pageSize}&q=${q}`,
-      access
-    );
-    return list.threads ?? [];
+    return await collectGmailThreadPages<GmailThread>({
+      maxPages,
+      fetchPage: (pageToken) => {
+        const page = pageToken
+          ? `&pageToken=${encodeURIComponent(pageToken)}`
+          : "";
+        return gmailFetch<GmailThreadsListResp>(
+          `/users/me/threads?maxResults=${pageSize}&q=${q}${page}`,
+          access
+        );
+      },
+    });
   } catch (err) {
     console.error("[gmail] thread search failed:", err);
-    return [];
+    return { threads: [], truncated: false };
   }
 }
 
@@ -1056,13 +1098,27 @@ export async function sendGmailMessage(input: {
   bcc?: string;
   subject: string;
   body: string;
+  /** When set, sends multipart/alternative with this HTML part. */
+  htmlBody?: string;
   threadId?: string | null;
   inReplyTo?: string | null;
 }): Promise<
   | { ok: true; id: string }
   | { ok: false; error: string; needsReconnect?: boolean }
 > {
-  const raw = encodeBase64Url(buildPlainTextRawMessage(input));
+  const raw = encodeBase64Url(
+    input.htmlBody
+      ? buildHtmlRawMessage({
+          to: input.to,
+          cc: input.cc,
+          bcc: input.bcc,
+          subject: input.subject,
+          body: input.body,
+          htmlBody: input.htmlBody,
+          inReplyTo: input.inReplyTo,
+        })
+      : buildPlainTextRawMessage(input)
+  );
   const payload: { raw: string; threadId?: string } = { raw };
   if (input.threadId) payload.threadId = input.threadId;
 

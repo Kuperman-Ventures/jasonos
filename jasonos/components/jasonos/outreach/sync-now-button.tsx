@@ -7,6 +7,7 @@ import {
   useState,
   type ComponentType,
 } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
@@ -48,6 +49,12 @@ import {
 } from "@/lib/outreach/suggested-scan";
 import { cn } from "@/lib/utils";
 import type { OutreachSyncSnapshot } from "@/lib/outreach/data";
+import { siteFaviconUrl } from "@/lib/site-traffic/sites";
+import {
+  trafficPanelSteps,
+  trafficSyncPatches,
+  type TrafficSyncBody,
+} from "@/lib/site-traffic/sync-panel";
 
 export interface SyncNowButtonProps {
   /** Initial sync state from server (used for the button tooltip). */
@@ -60,8 +67,9 @@ type SyncStep = {
   id: string;
   label: string;
   detail?: string;
-  group: "mail" | "other";
-  icon: ComponentType<{ className?: string }>;
+  group: "mail" | "other" | "sites";
+  icon?: ComponentType<{ className?: string }>;
+  imageUrl?: string;
   status: StepStatus;
   resultText?: string;
 };
@@ -186,6 +194,15 @@ export function SyncNowButton({ initial = [] }: SyncNowButtonProps) {
         });
       }
 
+      const siteSteps: SyncStep[] = trafficPanelSteps().map((step) => ({
+        id: step.id,
+        label: step.label,
+        detail: step.detail,
+        group: "sites" as const,
+        imageUrl: siteFaviconUrl(step.host),
+        status: "running" as const,
+      }));
+
       const otherSteps: SyncStep[] = [
         {
           id: "gcal",
@@ -252,7 +269,7 @@ export function SyncNowButton({ initial = [] }: SyncNowButtonProps) {
         },
       ];
 
-      setSteps([...mailSteps, ...otherSteps]);
+      setSteps([...mailSteps, ...siteSteps, ...otherSteps]);
 
       const gmailJobs =
         targets.gmailAccounts.length > 0
@@ -300,9 +317,34 @@ export function SyncNowButton({ initial = [] }: SyncNowButtonProps) {
       })();
 
       const beeperJob = (async () => {
-        const result = await syncOutreachFromBeeper({ runId });
-        patchStep("beeper", stepFromResult(result));
-        return result;
+        // Beeper over Funnel used to hang past the server-action kill with no
+        // sync_log row while Test Connection still looked fine. Budget + catch
+        // so the step always finishes in the panel.
+        try {
+          const result = await syncOutreachFromBeeper({
+            runId,
+            budgetMs: 55_000,
+          });
+          patchStep("beeper", stepFromResult(result));
+          return result;
+        } catch (err) {
+          const soft = {
+            ok: true as const,
+            source: "beeper" as const,
+            matched: 0,
+            inserted: 0,
+            duplicates: 0,
+            cadenceUpdates: 0,
+            skipped: 0,
+            unavailable: true,
+            error:
+              err instanceof Error
+                ? `No Beeper data synced (${err.message}). Keep Desktop open and Funnel up, then Sync again.`
+                : "No Beeper data synced (Sync timed out). Keep Desktop open and Funnel up, then Sync again.",
+          };
+          patchStep("beeper", stepFromResult(soft));
+          return soft;
+        }
       })();
 
       const suggestedJob = (async () => {
@@ -470,6 +512,35 @@ export function SyncNowButton({ initial = [] }: SyncNowButtonProps) {
         }
       })();
 
+      const trafficJob = (async () => {
+        try {
+          const response = await fetch("/api/cron/site-traffic", { method: "POST" });
+          const body = (await response.json().catch(() => null)) as TrafficSyncBody | null;
+          const patches = trafficSyncPatches(body, response.ok);
+          for (const patch of patches) patchStep(patch.id, patch);
+          const vercelFailed = patches.some(
+            (patch) => patch.id.startsWith("traffic:") && patch.id !== "traffic:beehiiv" && patch.id !== "traffic:apollo" && patch.status === "failed"
+          );
+          const beehiiv = patches.find((patch) => patch.id === "traffic:beehiiv");
+          return {
+            vercelFailed,
+            beehiivFailed: beehiiv?.status === "failed",
+            vercelText: patches.find((patch) => patch.id === "traffic:ka")?.resultText,
+            beehiivText: beehiiv?.resultText,
+          };
+        } catch {
+          for (const step of trafficPanelSteps()) {
+            patchStep(step.id, { status: "failed", resultText: "Couldn't reach the sync" });
+          }
+          return {
+            vercelFailed: true,
+            beehiivFailed: true,
+            vercelText: "Couldn't reach the sync",
+            beehiivText: "Couldn't reach the sync",
+          };
+        }
+      })();
+
       const jobAlertsJob = (async () => {
         const result = await scanJobAlerts(runId);
         if (result.ok) {
@@ -498,6 +569,7 @@ export function SyncNowButton({ initial = [] }: SyncNowButtonProps) {
         browning,
         jobAlerts,
         connections,
+        traffic,
       ] = await Promise.all([
         Promise.all(gmailJobs),
         outlookJob,
@@ -510,6 +582,7 @@ export function SyncNowButton({ initial = [] }: SyncNowButtonProps) {
         browningJob,
         jobAlertsJob,
         connectionsJob,
+        trafficJob,
       ]);
 
       const gmailOk = gmailResults.some((r) => r.ok);
@@ -708,6 +781,9 @@ export function SyncNowButton({ initial = [] }: SyncNowButtonProps) {
       if (connectionProblems.length) {
         messages.push(connectionProblems[0]!);
       }
+      const trafficWarning = Boolean(traffic.vercelFailed || traffic.beehiivFailed);
+      if (traffic.vercelFailed && traffic.vercelText) messages.push(`Sites: ${traffic.vercelText}`);
+      if (traffic.beehiivFailed && traffic.beehiivText) messages.push(`Lossless: ${traffic.beehiivText}`);
       const mailboxWarning = Boolean(
         gcal?.warnings?.length || gmailWarnings.length || outlook?.warnings?.length
       );
@@ -727,7 +803,7 @@ export function SyncNowButton({ initial = [] }: SyncNowButtonProps) {
         !jobAlertsFatal &&
         mailboxOk;
 
-      if ((allOk || softOnlyMiss) && (mailboxWarning || connectionProblems.length)) {
+      if ((allOk || softOnlyMiss) && (mailboxWarning || connectionProblems.length || trafficWarning)) {
         toast.warning(messages.join(" · ") || "Sync finished with a warning");
       } else if (allOk || softOnlyMiss) {
         toast.success(messages.join(" · ") || "Sync complete");
@@ -754,6 +830,7 @@ export function SyncNowButton({ initial = [] }: SyncNowButtonProps) {
     .at(-1);
 
   const mailSteps = steps.filter((s) => s.group === "mail");
+  const siteSteps = steps.filter((s) => s.group === "sites");
   const otherSteps = steps.filter((s) => s.group === "other");
 
   return (
@@ -765,8 +842,8 @@ export function SyncNowButton({ initial = [] }: SyncNowButtonProps) {
         disabled={running}
         title={
           lastSynced
-            ? `Last synced ${fmtRelative(lastSynced)} — Gmail, Outlook, Calendar, Meeting Follow Up, Commitments (Granola), Sent Follow Up, job alerts, Browning handoffs, Beeper (when open) & suggested contacts`
-            : "Sync Gmail, Outlook, Calendar, Meeting Follow Up, Commitments from Granola, Sent Follow Up, job alerts, Browning handoffs, Beeper (when Desktop is open) & suggested contacts"
+            ? `Last synced ${fmtRelative(lastSynced)} — Gmail, Outlook, Calendar, the sites, Lossless, Meeting Follow Up, Commitments (Granola), Sent Follow Up, job alerts, Browning handoffs, Beeper (when open) & suggested contacts`
+            : "Sync Gmail, Outlook, Calendar, the sites, Lossless, Meeting Follow Up, Commitments from Granola, Sent Follow Up, job alerts, Browning handoffs, Beeper (when Desktop is open) & suggested contacts"
         }
       >
         {running ? (
@@ -779,9 +856,11 @@ export function SyncNowButton({ initial = [] }: SyncNowButtonProps) {
         </span>
       </Button>
 
-      {panelOpen && steps.length > 0 && (
+      {panelOpen && steps.length > 0 && typeof document !== "undefined"
+        ? createPortal(
         <div
-          className="absolute right-0 top-full z-50 mt-2 w-[22rem] origin-top-right animate-in fade-in-0 zoom-in-95 rounded-xl border bg-popover p-3 text-popover-foreground shadow-lg ring-1 ring-foreground/10"
+          className="fixed right-4 z-[80] flex w-[min(28rem,calc(100vw-2rem))] flex-col rounded-xl border bg-popover p-3 text-popover-foreground shadow-lg ring-1 ring-foreground/10"
+          style={{ top: "4.25rem", height: "calc(100dvh - 5rem)" }}
           role="status"
           aria-live="polite"
         >
@@ -791,14 +870,14 @@ export function SyncNowButton({ initial = [] }: SyncNowButtonProps) {
               100% { transform: translateX(240%); }
             }
           `}</style>
-          <div className="mb-2 flex items-center justify-between gap-2">
+          <div className="mb-2 flex shrink-0 items-center justify-between gap-2">
             <div>
               <p className="text-xs font-semibold tracking-tight">
                 {running ? "Syncing accounts & sources" : "Sync complete"}
               </p>
               <p className="text-[11px] text-muted-foreground">
                 {running
-                  ? "Working through each mailbox and capture lane"
+                  ? "Working through each mailbox, site, and capture lane"
                   : "Latest results from this run"}
               </p>
             </div>
@@ -807,25 +886,28 @@ export function SyncNowButton({ initial = [] }: SyncNowButtonProps) {
             </span>
           </div>
 
-          <div className="mb-3 h-1 overflow-hidden rounded-full bg-muted">
+          <div className="mb-3 h-1 shrink-0 overflow-hidden rounded-full bg-muted">
             <div
               className="h-full rounded-full bg-foreground/80 transition-[width] duration-500 ease-out"
               style={{ width: `${progress}%` }}
             />
           </div>
 
-          {mailSteps.length > 0 && (
-            <StepGroup title="Emails & accounts" steps={mailSteps} />
-          )}
-          {otherSteps.length > 0 && (
-            <StepGroup
-              title="Also capturing"
-              steps={otherSteps}
-              className="mt-2.5"
-            />
-          )}
-        </div>
-      )}
+          <div className="flex min-h-0 flex-1 flex-col justify-evenly">
+            {mailSteps.length > 0 && (
+              <StepGroup title="Emails & accounts" steps={mailSteps} />
+            )}
+            {siteSteps.length > 0 && (
+              <StepGroup title="Sites" steps={siteSteps} />
+            )}
+            {otherSteps.length > 0 && (
+              <StepGroup title="Also capturing" steps={otherSteps} />
+            )}
+          </div>
+        </div>,
+        document.body
+      )
+        : null}
     </div>
   );
 }
@@ -840,11 +922,11 @@ function StepGroup({
   className?: string;
 }) {
   return (
-    <div className={className}>
+    <div className={cn("shrink-0", className)}>
       <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
         {title}
       </p>
-      <ul className="space-y-1">
+      <ul className="flex flex-col">
         {steps.map((step) => (
           <SyncStepRow key={step.id} step={step} />
         ))}
@@ -853,35 +935,52 @@ function StepGroup({
   );
 }
 
+function SiteStepIcon({ src }: { src: string }) {
+  return (
+    <img
+      src={src}
+      alt=""
+      width={20}
+      height={20}
+      className="h-5 w-5 shrink-0 rounded-sm object-contain"
+    />
+  );
+}
+
 function SyncStepRow({ step }: { step: SyncStep }) {
   const Icon = step.icon;
   return (
     <li
       className={cn(
-        "flex items-start gap-2 rounded-lg px-2 py-1.5 transition-colors",
+        "flex items-center gap-2 rounded-lg px-2 py-0.5 transition-colors",
         step.status === "running" && "bg-muted/60",
         step.status === "done" && "bg-transparent",
         step.status === "failed" && "bg-destructive/5"
       )}
     >
       <StatusGlyph status={step.status} />
-      <Icon
-        className={cn(
-          "mt-0.5 h-3.5 w-3.5 shrink-0",
-          step.status === "running"
-            ? "text-foreground"
-            : "text-muted-foreground"
-        )}
-      />
+      {step.imageUrl ? (
+        <SiteStepIcon src={step.imageUrl} />
+      ) : Icon ? (
+        <Icon
+          className={cn(
+            "mt-0.5 h-3.5 w-3.5 shrink-0",
+            step.status === "running" ? "text-foreground" : "text-muted-foreground"
+          )}
+        />
+      ) : null}
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline justify-between gap-2">
           <p
             className={cn(
-              "truncate text-xs font-medium",
+              "min-w-0 truncate text-xs font-medium",
               step.status === "pending" && "text-muted-foreground"
             )}
           >
             {step.label}
+            {step.detail ? (
+              <span className="ml-1.5 font-normal text-muted-foreground">{step.detail}</span>
+            ) : null}
           </p>
           {step.resultText && step.status !== "running" && (
             <p
@@ -896,11 +995,6 @@ function SyncStepRow({ step }: { step: SyncStep }) {
             </p>
           )}
         </div>
-        {step.detail && (
-          <p className="truncate text-[10px] text-muted-foreground">
-            {step.detail}
-          </p>
-        )}
         {step.status === "running" && (
           <div className="mt-1 h-0.5 overflow-hidden rounded-full bg-muted">
             <div className="h-full w-1/2 animate-[jos-sync-slide_1.1s_ease-in-out_infinite] rounded-full bg-foreground/50" />

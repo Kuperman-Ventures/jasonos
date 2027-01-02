@@ -35,6 +35,11 @@ export function isWeekday(ymd: string): boolean {
   return day !== 0 && day !== 6;
 }
 
+/** Skip Christmas and New Year's Day so a late-December reply does not offer a closed day. */
+export function isHoliday(ymd: string): boolean {
+  return ymd.endsWith("-12-25") || ymd.endsWith("-01-01");
+}
+
 /** First calendar day a call may start. `days` business days after `ymd`. */
 export function addBusinessDays(ymd: string, days: number): string {
   let left = days;
@@ -59,12 +64,18 @@ export function proposeSlots(input: {
   busy?: BusyInterval[];
   availabilityNote?: string | null;
   count?: number;
+  /** Do not offer a day before this Eastern date (e.g. after New Year). */
+  notBeforeYmd?: string | null;
 }): HandoffSlot[] {
   const count = input.count ?? 3;
   const window = parseAvailabilityWindow(input.availabilityNote);
   const preferred =
     window.earliestStartMin >= 17 * 60
-      ? [17 * 60, 17 * 60 + 30, 18 * 60]
+      ? [
+          window.earliestStartMin,
+          window.earliestStartMin + 30,
+          Math.min(window.latestStartMin, window.earliestStartMin + 60),
+        ]
       : PREFERRED_STARTS.filter(
           (min) => min >= window.earliestStartMin && min <= window.latestStartMin
         );
@@ -72,12 +83,17 @@ export function proposeSlots(input: {
     ? preferred
     : [window.earliestStartMin];
 
-  const first = firstEligibleYmd(input.now);
+  const buffered = firstEligibleYmd(input.now);
+  const first =
+    input.notBeforeYmd && input.notBeforeYmd > buffered
+      ? input.notBeforeYmd
+      : buffered;
   const days: string[] = [];
   let cursor = first;
   while (days.length < LOOKAHEAD_BUSINESS_DAYS) {
     if (
       isWeekday(cursor) &&
+      !isHoliday(cursor) &&
       (!window.weekdays || window.weekdays.includes(weekdayIndex(cursor)))
     ) {
       days.push(cursor);

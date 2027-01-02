@@ -188,7 +188,7 @@ Jason`,
 
 I won't pretend I don't know what you've been up to; hard to miss, and it's been a pleasure to watch from a distance.
 
-We worked together back at {{sharedContext}}, which feels like several lifetimes ago now. I'm writing because I've been reconnecting with people I lost track of, and a lot of the ones who shaped how I think about this business are people I haven't spoken to in over a decade.
+{{sharedContext}} I'm writing because I've been reconnecting with people I lost track of, and a lot of the ones who shaped how I think about this business are people I haven't spoken to in over a decade.
 
 On my end, after coming back from Omnicom in China and Singapore, I joined a startup that got acquired into OUTFRONT Media. I stayed eight years leading their digital transformation, including the evolution of the New York City subway's digital inventory. I left last fall and am now doing fractional CMO work for growth-stage companies and building AI tooling for go-to-market work, which has been more fun than I expected.
 
@@ -203,16 +203,18 @@ Jason`,
       {
         key: "era",
         label: "Shared era (for the subject)",
-        placeholder: "TBWA / Omnicom / Shanghai",
+        placeholder: "Vassar College / TBWA / Omnicom",
         required: true,
         slot: "phrase",
       },
       {
         key: "sharedContext",
-        label: "Company / project you shared",
-        placeholder: "TBWA / that Omnicom pitch",
+        label: "How you know them",
+        placeholder:
+          "Went to Vassar together; never worked together; haven't spoken since",
+        hint: "Notes are fine - workplace, college, or neither. Preview rewrites them into a natural line. It will not paste them after \"We worked together back at\".",
         required: true,
-        slot: "phrase",
+        slot: "sentence",
       },
     ],
   },

@@ -74,6 +74,12 @@ export interface SettingsPayload {
   };
   googleAccounts: GoogleConnectionStatus;
   outlookAccount: OutlookConnectionStatus;
+  analytics: {
+    ok: boolean;
+    permission: boolean;
+    message: string;
+    links: { label: string; href: string }[];
+  };
 }
 
 function publicSupabaseConfigured() {
@@ -82,22 +88,30 @@ function publicSupabaseConfigured() {
 
 export async function getSettingsPayload(): Promise<SettingsPayload> {
   const configured = publicSupabaseConfigured();
-  const [googleAccounts, outlookAccount] = await Promise.all([
+  const [googleAccounts, outlookAccount, analytics] = await Promise.all([
     getGoogleConnectionStatus().catch(
       (): GoogleConnectionStatus => ({ ...EMPTY_GOOGLE_CONNECTION_STATUS })
     ),
     getOutlookConnectionStatus().catch(() => emptyOutlookConnectionStatus()),
+    import("@/lib/site-traffic/ga")
+      .then((mod) => mod.checkAnalyticsAccess())
+      .catch(() => ({
+        ok: false,
+        permission: false,
+        message: "Google Analytics could not be checked.",
+        links: [],
+      })),
   ]);
 
   if (!configured) {
-    return attachMailboxStatus(fallbackPayload(false), googleAccounts, outlookAccount);
+    return { ...attachMailboxStatus(fallbackPayload(false), googleAccounts, outlookAccount), analytics };
   }
 
   const supabase = await createPublicClient();
   const { data: userData } = await supabase.auth.getUser();
   const user = userData.user;
   if (!user) {
-    return attachMailboxStatus(fallbackPayload(true), googleAccounts, outlookAccount);
+    return { ...attachMailboxStatus(fallbackPayload(true), googleAccounts, outlookAccount), analytics };
   }
 
   await seedConnections(user.id);
@@ -180,6 +194,7 @@ export async function getSettingsPayload(): Promise<SettingsPayload> {
       dispatch,
       googleAccounts,
       outlookAccount,
+      analytics,
     },
     googleAccounts,
     outlookAccount
@@ -334,6 +349,12 @@ function fallbackPayload(authRequired: boolean): SettingsPayload {
     dispatch: { pendingCount: 0, lastCompletedAt: null },
     googleAccounts: { ...EMPTY_GOOGLE_CONNECTION_STATUS },
     outlookAccount: emptyOutlookConnectionStatus(),
+    analytics: {
+      ok: false,
+      permission: false,
+      message: "Google Analytics has not been checked.",
+      links: [],
+    },
   };
 }
 

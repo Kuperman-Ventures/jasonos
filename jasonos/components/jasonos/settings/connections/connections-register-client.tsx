@@ -21,6 +21,7 @@ import {
   type ConnectionsRegister,
   type GrantStatus,
 } from "@/lib/connections/types";
+import { SiteTrafficSyncButton } from "./site-traffic-sync";
 import { ConnectionsMap } from "./connections-map";
 import { CoverageList } from "./coverage-list";
 import { GrantForm } from "./grant-form";
@@ -70,6 +71,8 @@ export function ConnectionsRegisterClient({
         title="Connections"
         description="One row per access grant: which of your accounts gave which tool access to which app, and what uses it. A grant with nothing using it is a candidate to revoke."
       />
+
+      <SiteTrafficSyncButton />
 
       {loadError ? (
         <Banner rung={1}>

@@ -3,18 +3,14 @@ import "server-only";
 import { callClaude } from "@/lib/ai/models";
 import {
   downloadGmailWordOrPdfAttachments,
-  downloadGmailResume,
+  getGmailThread,
 } from "@/lib/integrations/gmail";
-import {
-  downloadOutlookWordOrPdfAttachments,
-  downloadOutlookResume,
-} from "@/lib/integrations/outlook";
+import { downloadOutlookWordOrPdfAttachments } from "@/lib/integrations/outlook";
 import { getOutlookAccountAccess } from "@/lib/integrations/outlook-tokens";
 import {
   isPersonalGmailAccount,
   listGoogleAccessTokens,
 } from "@/lib/integrations/google-tokens";
-import { getGmailThread } from "@/lib/integrations/gmail";
 import { createServiceRoleClient } from "@/lib/supabase/server";
 import { extractDocxText, extractPdfText } from "@/lib/resume-customizer/extract";
 import {
@@ -117,8 +113,9 @@ export async function storeHandoffPacket(
   // Do not mark packet_stored_at when mail returned nothing — backfill can retry.
   // Filename-only rows with empty text are the old failure mode; those get
   // re-queued by backfillMissingPackets until we get bytes or give up.
+  // Tracy body alone is enough for a Client-to-Client contact with no Word doc.
   const gotUsefulPacket = Boolean(
-    resumeText?.trim() || resumeBytes || otherDocuments.length
+    resumeText?.trim() || resumeBytes || otherDocuments.length || brief || introReason
   );
   if (!gotUsefulPacket) {
     return { ok: true, stored: false };
@@ -509,25 +506,15 @@ async function loadSingleResume(
   threadId: string | null
 ): Promise<{ filename: string; bytes: Buffer } | null> {
   try {
-    if (/@(outlook|hotmail|live)\.com$/i.test(accountEmail)) {
-      const outlook = await getOutlookAccountAccess();
-      if (!outlook.token) return null;
-      return downloadOutlookResume(outlook.token, messageId, contactName);
-    }
-    const token = await gmailToken(accountEmail);
-    if (!token) return null;
-    const ids = [messageId];
-    if (threadId) {
-      const thread = await getGmailThread(threadId, token);
-      for (const message of thread?.messages ?? []) {
-        if (message.id && !ids.includes(message.id)) ids.push(message.id);
-      }
-    }
-    for (const id of ids) {
-      const file = await downloadGmailResume(token, id, contactName);
-      if (file) return file;
-    }
-    return null;
+    const files = await loadWordOrPdfFiles(
+      accountEmail,
+      messageId,
+      threadId,
+      contactName
+    );
+    const picked = pickResumeAttachment(files, contactName);
+    if (!picked) return null;
+    return { filename: picked.filename, bytes: picked.bytes };
   } catch {
     return null;
   }

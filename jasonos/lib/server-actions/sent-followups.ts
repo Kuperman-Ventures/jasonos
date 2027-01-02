@@ -34,6 +34,12 @@ import {
   type SentFollowupStatus,
   type SentMailHit,
 } from "@/lib/outreach/sent-followups";
+import {
+  buildTouchesFromSentMailHits,
+  mergeSentMailHits,
+  sentFollowupRecordToHit,
+} from "@/lib/outreach/sent-followup-touches";
+import { insertContactTouches } from "@/lib/outreach/touch-capture";
 import { createServiceRoleClient } from "@/lib/supabase/server";
 
 export interface SentEmailFollowup {
@@ -186,6 +192,8 @@ export async function captureSentEmailFollowups(opts?: {
       updated: number;
       skipped: number;
       resolved: number;
+      touchesInserted: number;
+      cadenceUpdates: number;
     }
   | { ok: false; error: string; unavailable?: boolean }
 > {
@@ -201,6 +209,8 @@ export async function captureSentEmailFollowups(opts?: {
         skipped: result.skipped,
         resolved: result.resolved,
         inserted: result.created,
+        touchesInserted: result.touchesInserted,
+        cadenceUpdates: result.cadenceUpdates,
       },
       opts?.runId
     );
@@ -268,6 +278,8 @@ async function captureSentEmailFollowupsInner(opts?: {
       updated: number;
       skipped: number;
       resolved: number;
+      touchesInserted: number;
+      cadenceUpdates: number;
     }
   | { ok: false; error: string; unavailable?: boolean }
 > {
@@ -367,6 +379,45 @@ async function captureSentEmailFollowupsInner(opts?: {
     updated += 1;
   }
 
+  // Cadence: every matched send becomes a contact_touch (deduped), including
+  // follow-ups already staged in the DB that Gmail outreach sync may have missed.
+  const sinceIso = new Date(
+    Date.now() - daysBack * 24 * 60 * 60 * 1000
+  ).toISOString();
+  const { data: recentFollowups, error: recentErr } = await sb
+    .from("sent_email_followups")
+    .select(
+      "account_email, gmail_thread_id, gmail_message_id, subject, recipients, to_line, sent_at, snippet, thread_url"
+    )
+    .gte("sent_at", sinceIso);
+  if (recentErr) return { ok: false, error: recentErr.message };
+
+  const dbHits = (recentFollowups ?? []).map((row) =>
+    sentFollowupRecordToHit({
+      account_email: row.account_email as string,
+      gmail_thread_id: row.gmail_thread_id as string,
+      gmail_message_id: row.gmail_message_id as string,
+      subject: (row.subject as string | null) ?? null,
+      recipients: asRecipients(row.recipients),
+      to_line: (row.to_line as string | null) ?? null,
+      sent_at: row.sent_at as string,
+      snippet: (row.snippet as string | null) ?? null,
+      thread_url: (row.thread_url as string | null) ?? null,
+    })
+  );
+  const touchHits = mergeSentMailHits([...hits, ...dbHits]).filter((hit) =>
+    recipientsIncludeContact(hit.recipients, isContactEmail)
+  );
+  const touchResult = await insertContactTouches(
+    buildTouchesFromSentMailHits(touchHits, (email) => {
+      const contact = lookup.resolveEmail(email);
+      return contact ? { id: contact.id } : undefined;
+    })
+  );
+  if (touchResult.errors.length) {
+    return { ok: false, error: touchResult.errors.join(" · ") };
+  }
+
   // Drop open review rows that are no longer in-scope (not a JasonOS contact).
   const { data: openRows, error: openErr } = await sb
     .from("sent_email_followups")
@@ -443,6 +494,8 @@ async function captureSentEmailFollowupsInner(opts?: {
     updated,
     skipped,
     resolved,
+    touchesInserted: touchResult.inserted,
+    cadenceUpdates: touchResult.cadenceUpdates,
   };
 }
 

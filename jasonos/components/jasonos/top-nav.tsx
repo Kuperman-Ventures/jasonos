@@ -40,6 +40,7 @@ const NAV: NavItem[] = [
       { href: "/calendar", label: "Calendar" },
       { href: "/webinars", label: "Webinars" },
       { href: "/weekly-review", label: "Weekly Review" },
+      { href: "/traffic", label: "Traffic Dashboard" },
       { href: "/nyui", label: "NYUI" },
     ],
   },

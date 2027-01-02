@@ -614,11 +614,20 @@ describe("resolveMeetingFollowupPrompt", () => {
       filled,
       "Open with Tuomas,. Meeting was last week. Hi Tuomas."
     );
-    assert.ok(resolveMeetingFollowupPrompt(null).includes("120 words or fewer"));
+    assert.ok(resolveMeetingFollowupPrompt(null).includes("90–150 words"));
     assert.ok(
-      resolveMeetingFollowupPrompt(null).includes("FIRST MEETING vs RECONNECT")
+      resolveMeetingFollowupPrompt(null).includes("FIRST MEETING")
     );
     assert.ok(resolveMeetingFollowupPrompt(null).includes("confirmFacts"));
+    assert.ok(
+      resolveMeetingFollowupPrompt(null).includes("Write less")
+    );
+    assert.ok(
+      resolveMeetingFollowupPrompt(null).includes("CRITICAL: NATURAL LANGUAGE")
+    );
+    assert.ok(
+      resolveMeetingFollowupPrompt(null).includes("Executive Relationship Follow-Up")
+    );
     assert.ok(resolveMeetingFollowupPrompt("  Custom rules  ").startsWith("Custom"));
   });
 });

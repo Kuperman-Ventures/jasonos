@@ -42,6 +42,8 @@ const CRON_PATHS = new Set([
   "/api/browning-networking/holds",
   "/api/browning-networking/reminders",
   "/api/family-meeting/freeze-print",
+  "/api/webinars/week-email",
+  "/api/cron/site-traffic",
 ]);
 
 export const PUBLIC_SURFACE_HEADER = "x-jasonos-public";

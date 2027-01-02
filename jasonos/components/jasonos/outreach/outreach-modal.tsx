@@ -20,6 +20,7 @@
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { ApolloWatchControl } from "@/components/jasonos/outreach/apollo-watch-control";
 import {
   Dialog,
   DialogContent,
@@ -2081,6 +2082,7 @@ function StatusBar({
       {schedule ? (
         <WordPill tone={schedule.tone}>{schedule.label}</WordPill>
       ) : null}
+      {contactId ? <ApolloWatchControl contactId={contactId} /> : null}
       {reply.status === "replied" ? (
         <button
           type="button"

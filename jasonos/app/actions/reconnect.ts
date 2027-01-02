@@ -5,6 +5,7 @@ import { lookupRecruiterName, recordUserAction } from "@/lib/actions/action-log"
 import { formatCalendarDay } from "@/lib/actions/action-log-format";
 import { createPublicServiceRoleClient } from "@/lib/supabase/server";
 import { RECRUITER_STATUS_LABELS } from "@/lib/reconnect/constants";
+import { isClosingOutcome } from "@/lib/apollo-watch-rules";
 import type { RecruiterStatus } from "@/lib/reconnect/types";
 
 type ActionResult = { ok: true; persisted: boolean } | { ok: false; message: string };
@@ -90,7 +91,16 @@ export async function setReconnectStatus(
     const sb = createPublicServiceRoleClient();
     await sb.from("rr_notes").insert({ contact_id: recruiterId, body: note });
   }
-  return tryPersistStatus(recruiterId, status);
+  const result = await tryPersistStatus(recruiterId, status);
+  if (result.ok && isClosingOutcome(status, note)) {
+    try {
+      const { unwatchRecruiter } = await import("@/lib/apollo-watch");
+      await unwatchRecruiter(recruiterId, note?.trim() || status);
+    } catch (error) {
+      console.error("[apollo-watch]", error instanceof Error ? error.message : String(error));
+    }
+  }
+  return result;
 }
 
 export async function addReconnectNote(

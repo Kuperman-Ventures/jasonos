@@ -66,6 +66,14 @@ describe("handoff parse", () => {
     );
   });
 
+  it("reads 6pm or later as an evening window", () => {
+    const window = parseAvailabilityWindow(
+      "are you ok doing something like 6pm or later?"
+    );
+    assert.equal(window.earliestStartMin, 18 * 60);
+    assert.ok(window.latestStartMin >= 18 * 60);
+  });
+
   it("pulls Matt's name, phone, email, and after-5pm window", () => {
     const parsed = parseHandoff(MATT);
     assert.equal(parsed.name, "Matt Brennan");

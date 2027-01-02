@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   DEFAULT_RELATIONSHIP_BRIEF_PROMPT,
+  briefActionError,
   briefSourceLinkLabel,
   fillBriefPrompt,
   mergeDoneCommitments,
@@ -49,6 +50,14 @@ describe("relationship brief prompt", () => {
     assert.equal(next[0]?.status, "done");
     assert.equal(next[0]?.createdAt, "2026-01-02T00:00:00.000Z");
     assert.equal(next[0]?.doneAt, "2026-02-02T00:00:00.000Z");
+  });
+
+  it("keeps an Anthropic failure as a sentence for the contact card", () => {
+    const err = new Error(
+      "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits."
+    );
+    assert.match(briefActionError(err), /credit balance is too low/);
+    assert.equal(briefActionError("nope"), "Brief failed.");
   });
 
   it("labels a source as KIND + date", () => {

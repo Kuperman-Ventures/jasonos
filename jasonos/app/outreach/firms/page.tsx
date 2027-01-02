@@ -3,6 +3,7 @@ import { getOutreachFirms } from "@/lib/outreach/data";
 import { Button } from "@/components/ui/button";
 import { Building2, ChevronDown } from "lucide-react";
 import { RelationshipBadge } from "@/components/jasonos/outreach/relationship-badge";
+import { ApolloWatchControl } from "@/components/jasonos/outreach/apollo-watch-control";
 
 export const metadata = { title: "Outreach · Firms" };
 export const dynamic = "force-dynamic";
@@ -40,6 +41,9 @@ export default async function OutreachFirmsPage() {
                   <p className="text-xs text-muted-foreground">
                     {firm.count} contact{firm.count === 1 ? "" : "s"}
                   </p>
+                  <div className="mt-2">
+                    <ApolloWatchControl name={firm.firm} />
+                  </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   {firm.avg_strategic_score !== null ? (

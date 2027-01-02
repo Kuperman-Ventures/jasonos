@@ -388,6 +388,7 @@ describe("registerJasonosTools", () => {
       assert.ok(registered.includes(name), `missing ${name}`);
     }
     assert.match(JASONOS_MCP_INSTRUCTIONS, /import_network_screen/);
+    assert.ok(registered.includes("get_site_traffic"));
   });
 });
 
@@ -428,6 +429,7 @@ describe("JasonOS area map", () => {
     assert.ok(tools.includes("list_pending_intros"));
     assert.ok(tools.includes("list_network_bench"));
     assert.ok(tools.includes("get_connections_register"));
+    assert.ok(tools.includes("get_site_traffic"));
     assert.ok(tools.includes("upsert_connection_grant"));
     assert.ok(tools.includes("list_upcoming_meeting_preps"));
     assert.ok(tools.includes("list_playbooks"));

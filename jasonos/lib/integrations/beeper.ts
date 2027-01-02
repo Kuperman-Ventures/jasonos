@@ -6,6 +6,7 @@ import {
   toE164,
 } from "@/lib/integrations/beeper-links";
 import {
+  beeperSyncPastDeadline,
   beeperUnavailableMessage,
   describeBeeperTokenProblem,
   isLocalBeeperBase,
@@ -163,7 +164,7 @@ export async function isBeeperConfigured(): Promise<boolean> {
 
 async function beeperFetch(
   path: string,
-  init?: RequestInit & { timeoutMs?: number }
+  init?: RequestInit & { timeoutMs?: number; retries?: number }
 ): Promise<Response> {
   const token = await resolveAccessToken();
   if (!token) {
@@ -188,7 +189,13 @@ async function beeperFetch(
       : remote
         ? Math.max(requested, Math.round(requested * 1.75))
         : requested;
-  const retries = remote ? 1 : 0;
+  // Bulk Sync lists many chats — one slow DM must not retry into a hang.
+  const retries =
+    typeof init?.retries === "number"
+      ? Math.max(0, Math.min(2, init.retries))
+      : remote
+        ? 1
+        : 0;
 
   const attempt = async (): Promise<Response> => {
     const controller = new AbortController();
@@ -436,11 +443,16 @@ async function searchRecentSingleChats(opts: {
 async function listChatMessages(
   chatId: string,
   limit: number,
-  afterMs?: number
+  afterMs?: number,
+  opts?: { bulk?: boolean }
 ): Promise<BeeperMessage[]> {
   const out: BeeperMessage[] = [];
   let cursor: string | null = null;
   const pageSize = Math.max(1, Math.min(40, limit));
+  // Bulk Sync: shorter waits, no Funnel retry — skip a stuck chat and move on.
+  const fetchOpts = opts?.bulk
+    ? { timeoutMs: 8_000, retries: 0 }
+    : { timeoutMs: 12_000 };
 
   for (let page = 0; page < 4 && out.length < limit; page += 1) {
     const qs = new URLSearchParams({ limit: String(pageSize) });
@@ -450,7 +462,7 @@ async function listChatMessages(
     }
     const res = await beeperFetch(
       `/v1/chats/${encodeURIComponent(chatId)}/messages?${qs}`,
-      { timeoutMs: 12_000 }
+      fetchOpts
     );
     if (!res.ok) {
       console.warn(
@@ -504,28 +516,51 @@ function candidatesFromChat(
   return out;
 }
 
+export type BeeperTouchFetchResult = {
+  candidates: BeeperTouchCandidate[];
+  chatsConsidered: number;
+  chatsScanned: number;
+  chatsFailed: number;
+  truncated: boolean;
+};
+
 /**
  * Pull recent 1:1 messages for touch capture.
  *
  * Strategy: find recently active DM chats, then list messages per chat.
  * (Global messages/search with sender filters proved brittle and returned
  * empty results even when Desktop was reachable.)
+ *
+ * Honors `deadlineAt` so Sync can flush partial results + sync_log before the
+ * platform kills the server action. One stuck chat no longer aborts the run.
  */
 export async function fetchBeeperTouchCandidates(opts?: {
   daysBack?: number;
   maxChats?: number;
   maxMessagesPerChat?: number;
   includeInbound?: boolean;
-}): Promise<BeeperTouchCandidate[]> {
+  deadlineAt?: number;
+}): Promise<BeeperTouchFetchResult> {
   const daysBack = Math.max(1, Math.min(90, opts?.daysBack ?? 30));
-  const maxChats = Math.max(1, Math.min(250, opts?.maxChats ?? 200));
+  // Cap chat fan-out — Funnel can't list 200 timelines before Sync dies.
+  const maxChats = Math.max(1, Math.min(250, opts?.maxChats ?? 80));
   const maxMessagesPerChat = Math.max(
     1,
     Math.min(40, opts?.maxMessagesPerChat ?? 20)
   );
   const includeInbound = opts?.includeInbound ?? true;
+  const deadlineAt = opts?.deadlineAt ?? Date.now() + 45_000;
 
   await probeBeeperDesktop();
+  if (beeperSyncPastDeadline(deadlineAt)) {
+    return {
+      candidates: [],
+      chatsConsidered: 0,
+      chatsScanned: 0,
+      chatsFailed: 0,
+      truncated: true,
+    };
+  }
 
   const afterMs = Date.now() - daysBack * 86_400_000;
   const after = new Date(afterMs).toISOString();
@@ -534,18 +569,59 @@ export async function fetchBeeperTouchCandidates(opts?: {
     dateAfter: after,
     limit: maxChats,
   });
-  if (!chats.length) return [];
+  if (!chats.length) {
+    return {
+      candidates: [],
+      chatsConsidered: 0,
+      chatsScanned: 0,
+      chatsFailed: 0,
+      truncated: false,
+    };
+  }
 
   const out: BeeperTouchCandidate[] = [];
+  let chatsScanned = 0;
+  let chatsFailed = 0;
+  let truncated = false;
+  let consecutiveFailures = 0;
 
   // Bound concurrency so we don't stampede Desktop API through the tunnel.
   const queue = [...chats];
-  const workers = Array.from({ length: Math.min(4, queue.length) }, async () => {
+  const workers = Array.from({ length: Math.min(3, queue.length) }, async () => {
     while (queue.length) {
+      if (beeperSyncPastDeadline(deadlineAt)) {
+        truncated = true;
+        queue.length = 0;
+        return;
+      }
       const chat = queue.shift();
       if (!chat) return;
-      const messages = await listChatMessages(chat.id, maxMessagesPerChat, afterMs);
-      out.push(...candidatesFromChat(chat, messages, afterMs, includeInbound));
+      try {
+        const messages = await listChatMessages(
+          chat.id,
+          maxMessagesPerChat,
+          afterMs,
+          { bulk: true }
+        );
+        out.push(...candidatesFromChat(chat, messages, afterMs, includeInbound));
+        chatsScanned += 1;
+        consecutiveFailures = 0;
+      } catch (err) {
+        chatsFailed += 1;
+        consecutiveFailures += 1;
+        if (!(err instanceof BeeperUnavailableError)) throw err;
+        // Funnel blip on one chat — skip. If Desktop is gone, stop early.
+        if (chatsScanned === 0 && consecutiveFailures >= 3) {
+          truncated = true;
+          queue.length = 0;
+          throw err;
+        }
+        if (consecutiveFailures >= 5) {
+          truncated = true;
+          queue.length = 0;
+          return;
+        }
+      }
     }
   });
   await Promise.all(workers);
@@ -554,7 +630,13 @@ export async function fetchBeeperTouchCandidates(opts?: {
     (a, b) =>
       new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
   );
-  return out;
+  return {
+    candidates: out,
+    chatsConsidered: chats.length,
+    chatsScanned,
+    chatsFailed,
+    truncated: truncated || chatsScanned + chatsFailed < chats.length,
+  };
 }
 
 function contactSearchParams(
