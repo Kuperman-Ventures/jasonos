@@ -206,6 +206,7 @@ export function TrafficDashboard({
                     <RankTable title="Referrers · 30 days" rows={site.referrers} />
                     <SourceTable rows={site.sources} />
                     <RankTable title="Pages · 30 days" rows={site.pages} />
+                    {site.smokeTests ? <SmokeTestLabel smoke={site.smokeTests} /> : null}
                     {site.note ? <SiteNote note={site.note} /> : null}
                   </>
                 ) : (
@@ -303,6 +304,32 @@ function WatchSummary({ watch }: { watch: TrafficWatch }) {
           </ul>
         )}
       </div>
+    </div>
+  );
+}
+
+function SmokeTestLabel({
+  smoke,
+}: {
+  smoke: { runs: number; passed: number; failed: number; synced: boolean };
+}) {
+  let detail = "Smoke tests have not been labeled yet. Run Sync now in Settings.";
+  if (smoke.synced && smoke.runs === 0) {
+    detail = "No smoke-test runs in the last 7 days.";
+  } else if (smoke.synced) {
+    const runWord = smoke.runs === 1 ? "run" : "runs";
+    detail =
+      smoke.failed > 0
+        ? `${smoke.runs} ${runWord}, ${smoke.passed} passed, ${smoke.failed} failed.`
+        : `${smoke.runs} ${runWord}, all passed.`;
+  }
+  return (
+    <div className="rounded-lg border border-border/70 px-3 py-2">
+      <div className="text-xs font-medium text-muted-foreground">Smoke tests · 7 days</div>
+      <p className="mt-1 text-sm">{detail}</p>
+      <p className="mt-1 text-xs leading-snug text-muted-foreground">
+        Labeled separately. These automated checks are not included in the visitor count.
+      </p>
     </div>
   );
 }

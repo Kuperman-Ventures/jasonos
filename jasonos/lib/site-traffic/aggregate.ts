@@ -9,6 +9,7 @@ import {
   type TrafficMetric,
   type TrafficRow,
 } from "@/lib/site-traffic/rows";
+import { smokeHeadline, type SmokeHeadline } from "@/lib/site-traffic/smoke-rows";
 import { SITE_IDS, TRAFFIC_SITES, type SiteId } from "@/lib/site-traffic/sites";
 
 export { TRAFFIC_EMPTY_MESSAGE };
@@ -51,6 +52,8 @@ export type TrafficSiteView = {
   collecting: boolean;
   waiting: string | null;
   note: string | null;
+  /** Agency ToolBox smoke-test runs. Null on every other site. */
+  smokeTests: SmokeHeadline | null;
 };
 
 export type TrafficChartPoint = { day: string } & Record<SiteId, number>;
@@ -134,6 +137,7 @@ export function buildTrafficView(
         collecting: site.projectId != null,
         waiting: site.waiting,
         note: site.note,
+        smokeTests: site.id === "toolbox" ? smokeHeadline(rows, headlineFrom, today) : null,
       };
     }),
   };

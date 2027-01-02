@@ -157,6 +157,8 @@ describe("traffic dashboard aggregates", () => {
     assert.equal(view.sites.find((site) => site.site === "refactor")?.worksheets, null);
     assert.equal(view.sites.find((site) => site.site === "toolbox")?.newsletter, null);
     assert.equal(view.sites.find((site) => site.site === "toolbox")?.note?.includes("gtmtools.io"), true);
+    assert.equal(view.sites.find((site) => site.site === "toolbox")?.smokeTests?.synced, false);
+    assert.equal(view.sites.find((site) => site.site === "college")?.smokeTests, null);
     assert.equal(view.sites.find((site) => site.site === "college")?.waiting, null);
   });
 });

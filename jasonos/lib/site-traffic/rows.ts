@@ -22,6 +22,7 @@ export const METRICS = [
   "newsletter_signup_success",
   "worksheet_download",
   "inquiry",
+  "smoke_test",
 ] as const;
 export type TrafficMetric = (typeof METRICS)[number];
 
