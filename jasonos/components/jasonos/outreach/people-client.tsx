@@ -53,6 +53,7 @@ import {
   comparePeople,
   type PeopleSortKey,
 } from "@/lib/outreach/people-sort";
+import { etToday } from "@/lib/dates";
 import {
   touchCapsuleLabel,
   type TouchCapsule,
@@ -394,9 +395,8 @@ function PersonRow({
           size="md"
         />
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="truncate text-sm font-medium">{person.name}</span>
-            <TouchCapsuleBadge lastTouchDate={person.last_touch_date} />
             <TierDegreeBadge
               tier={person.relevance_tier}
               degree={person.network_degree}
@@ -416,6 +416,7 @@ function PersonRow({
             <RelationshipBadge type={person.relationship_type} />
           </div>
           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
+            <TouchCapsuleBadge lastTouchDate={person.last_touch_date} />
             {person.title ? (
               <span className="truncate">{person.title}</span>
             ) : null}
@@ -699,8 +700,14 @@ function PersonControls({
 
 const TOUCH_CAPSULE_STYLE: Record<TouchCapsule, string> = {
   Today: "border-foreground bg-foreground text-background",
-  Yesterday: "border-foreground/40 bg-muted text-foreground",
-  "This Week": "border-border bg-muted/40 text-muted-foreground",
+  Yesterday: "border-foreground/50 bg-muted text-foreground",
+  "This Week": "border-foreground/40 bg-background text-foreground",
+};
+
+const TOUCH_CAPSULE_TITLE: Record<TouchCapsule, string> = {
+  Today: "Touched today",
+  Yesterday: "Touched yesterday",
+  "This Week": "Touched this week",
 };
 
 function TouchCapsuleBadge({
@@ -712,8 +719,9 @@ function TouchCapsuleBadge({
   if (!label) return null;
   return (
     <span
+      title={TOUCH_CAPSULE_TITLE[label]}
       className={cn(
-        "inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[10px] font-medium",
+        "inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold",
         TOUCH_CAPSULE_STYLE[label]
       )}
     >
@@ -736,20 +744,22 @@ function scheduleHint(person: OutreachPerson): string {
 }
 
 function todayISO() {
-  const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  return d.toISOString().split("T")[0];
+  return etToday();
 }
 
 function fmtRelative(dateStr: string) {
-  const target = new Date(`${dateStr}T00:00:00`);
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const days = Math.round((target.getTime() - today.getTime()) / 86_400_000);
+  const day = dateStr.slice(0, 10);
+  const target = Date.parse(`${day}T12:00:00Z`);
+  const today = Date.parse(`${todayISO()}T12:00:00Z`);
+  const days = Math.round((target - today) / 86_400_000);
   if (days === 0) return "today";
   if (days === 1) return "tomorrow";
   if (days === -1) return "yesterday";
   if (days > 0 && days <= 7) return `in ${days}d`;
   if (days < 0 && days >= -30) return `${Math.abs(days)}d ago`;
-  return target.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return new Date(target).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
 }
